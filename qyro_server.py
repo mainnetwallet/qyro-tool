@@ -32,7 +32,8 @@ UPSTREAM = "https://qyrolabs.space"
 SITE = "https://qyrolabs.space"
 
 # Optional private relay (your own Cloudflare Worker, see worker.js and the README):
-#   QYRO_WORKER_KEY=secret python3 qyro_server.py --local --worker https://name.account.workers.dev
+#   python3 qyro_server.py --local --worker https://name.account.workers.dev
+# QYRO_WORKER_KEY is optional: set it only if the Worker has a PROXY_KEY secret.
 WORKER_URL = ""
 if "--worker" in ARGS:
     _i = ARGS.index("--worker")
@@ -41,8 +42,6 @@ if "--worker" in ARGS:
         sys.exit("--worker needs your Worker URL, for example https://name.account.workers.dev")
 WORKER_KEY = os.environ.get("QYRO_WORKER_KEY", "").strip()
 if WORKER_URL:
-    if not WORKER_KEY:
-        sys.exit("Set the same secret as the Worker's PROXY_KEY first: export QYRO_WORKER_KEY=yourkey")
     UPSTREAM = WORKER_URL
 REGISTER_FN = "47ce1ab0de6bb548a0389b52ddf4f8f1745f0c9aa1d2861218248eb44ba77321"
 RECEIPT_FN = "017a8c071de4a0d86c526575b62c36117ab84d1f7f16df0b280aee4a97bbc3b2"
@@ -1171,7 +1170,7 @@ class Handler(BaseHTTPRequestHandler):
                 "User-Agent": self.headers.get("User-Agent", "qyro-local-tool"),
             },
         )
-        if WORKER_URL:
+        if WORKER_URL and WORKER_KEY:
             request.add_header("x-proxy-key", WORKER_KEY)
         try:
             try:

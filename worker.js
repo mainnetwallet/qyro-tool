@@ -1,6 +1,6 @@
 // Private relay for qyro_server.py (Cloudflare Worker).
-// Forwards only the two Qyro server calls and only for requests that carry your secret key.
-// Setup: see "Cloudflare Worker relay" in README.md. Secret name: PROXY_KEY.
+// Forwards only the two Qyro server calls.
+// Optional: add a Secret named PROXY_KEY to require the x-proxy-key header. Without it the relay is open.
 const SITE = "https://qyrolabs.space";
 const ALLOWED = new Set([
   "47ce1ab0de6bb548a0389b52ddf4f8f1745f0c9aa1d2861218248eb44ba77321", // registration
@@ -30,8 +30,7 @@ export default {
       return json({ proxyError: "Not found" }, 404);
     }
 
-    const key = request.headers.get("x-proxy-key") || "";
-    if (!env.PROXY_KEY || !sameKey(key, env.PROXY_KEY)) {
+    if (env.PROXY_KEY && !sameKey(request.headers.get("x-proxy-key") || "", env.PROXY_KEY)) {
       return json({ proxyError: "Unauthorized" }, 401);
     }
 
