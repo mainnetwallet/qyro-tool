@@ -184,6 +184,7 @@ button:disabled{opacity:.5}
 .INFO{color:#aab6d0}
 .OK{color:#6ee7a0}
 #pool{font-size:12px;opacity:.7;margin:4px 0 10px}
+#count{font-size:13px;font-weight:bold;color:#aab6d0;margin:8px 0 0}
 .downloads{display:flex;gap:8px;margin-top:14px}
 .downloads a{
   flex:1;padding:10px 8px;text-align:center;font-size:12px;font-weight:bold;
@@ -202,6 +203,7 @@ button:disabled{opacity:.5}
   <form id="form">
     <label for="wallets">Wallet Addresses (one per line)</label>
     <textarea id="wallets" rows="7" placeholder="0x...&#10;0x..." required></textarea>
+    <div id="count">Wallets: 0</div>
     <div id="pool"></div>
     <div class="downloads">
       <a href="/download/used-usernames" download="used_usernames.txt">Download used X usernames</a>
@@ -659,8 +661,37 @@ form.addEventListener("submit", async (e) => {
     addBatchLine("Finished: " + (parts.join(", ") || "nothing submitted") + ". " + why);
     log("INFO", "Batch finished", { tally, why });
     await refreshUsername();
+    await loadUsed();
+    updateCount();
   }
 });
+
+// Live count of the wallets in the box (valid, new, already used, invalid, duplicates).
+let usedSet = new Set();
+async function loadUsed() {
+  try { usedSet = new Set((await (await fetch("/api/wallets")).json()).done); } catch {}
+}
+function updateCount() {
+  const seen = new Set();
+  let valid = 0, used = 0, invalid = 0, dupes = 0;
+  for (const raw of document.getElementById("wallets").value.split(/[\s,;]+/)) {
+    const wallet = raw.trim();
+    if (!wallet) continue;
+    if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) { invalid++; continue; }
+    const key = wallet.toLowerCase();
+    if (seen.has(key)) { dupes++; continue; }
+    seen.add(key);
+    valid++;
+    if (usedSet.has(key)) used++;
+  }
+  let text = "Wallets: " + valid;
+  if (used) text += " (" + (valid - used) + " new, " + used + " already used)";
+  if (invalid) text += " | invalid: " + invalid;
+  if (dupes) text += " | duplicate: " + dupes;
+  document.getElementById("count").textContent = text;
+}
+document.getElementById("wallets").addEventListener("input", updateCount);
+loadUsed().then(updateCount);
 
 refreshUsername();
 </script>
