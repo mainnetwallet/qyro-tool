@@ -652,6 +652,15 @@ def clean_input(path, data):
     return REGISTER_FN, {"address": address, "xUsername": username, "receiptId": data["receiptId"]}
 
 
+class QuietServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return  # browser dropped the connection; nothing to report
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, body, content_type="application/json", headers=None):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -755,7 +764,14 @@ class Handler(BaseHTTPRequestHandler):
         )
         try:
             try:
-                response = OPENER.open(request, timeout=30)
+                try:
+                    response = OPENER.open(request, timeout=15)
+                except urllib.error.HTTPError:
+                    raise
+                except (TimeoutError, urllib.error.URLError):
+                    if function_id != RECEIPT_FN:
+                        raise
+                    response = OPENER.open(request, timeout=15)  # read-only lookup, safe to retry
             except urllib.error.HTTPError as error:
                 response = error
             with response:
@@ -844,7 +860,7 @@ def main():
     stop_old_instance()
     url = f"http://127.0.0.1:{PORT}"
     try:
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server = QuietServer((HOST, PORT), Handler)
     except OSError as error:
         sys.exit(f"Port {PORT} is not available ({error}). Try: python qyro_server.py 8788")
     if PUBLIC:
