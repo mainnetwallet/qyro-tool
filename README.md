@@ -124,6 +124,7 @@ Update: `git pull`, then `sudo systemctl restart qyro` (or run the script again 
 |---|---|
 | `VERIFIED` | Receipt lookup returned a record matching both wallet and X username. |
 | `NOT REGISTERED` | Registration answered without error, but the lookup has no record for this receipt. |
+| `RATE LIMITED` | The site answered "Too many registrations". The run stops at once; the wallet and username are released. |
 | `UNCONFIRMED` | Anything else: error, block, mismatch or unexpected response. |
 
 The receipt ID is saved per wallet in the browser. Running a wallet again checks the saved receipt first.

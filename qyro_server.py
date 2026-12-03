@@ -335,10 +335,10 @@ async function refreshUsername() {
 
 function setStatus(status, reason) {
   statusBox.style.display = "block";
-  statusBox.className = status === "NOT REGISTERED" ? "NOTREG" : status;
+  statusBox.className = status === "NOT REGISTERED" ? "NOTREG" : status === "RATE LIMITED" ? "UNCONFIRMED" : status;
   statusBox.textContent = status;
   show(reason);
-  log(status === "VERIFIED" ? "OK" : status === "UNCONFIRMED" ? "WARN" : "ERROR",
+  log(status === "VERIFIED" ? "OK" : (status === "UNCONFIRMED" || status === "RATE LIMITED") ? "WARN" : "ERROR",
     "Final status: " + status + " - " + reason);
 }
 
@@ -477,6 +477,14 @@ async function register(wallet, username, tag) {
   saveReceipt(wallet, receipt);
   const registration = await call(tag + " Registration", "/api/register",
     { address: wallet, xUsername: username, receiptId: receipt });
+
+  if (registration.kind === "server-error" && /too many registrations/i.test(registration.message)) {
+    // Nothing was stored and the server freed the wallet and username. Forget the receipt.
+    clearReceipt(wallet);
+    setStatus("RATE LIMITED", "The site says: " + registration.message +
+      "\nNothing was registered; this wallet and username are free again. Wait a few minutes, then run again.");
+    return { final: "RATE LIMITED", rateLimited: true };
+  }
 
   if (registration.kind === "unavailable" && /already used/i.test(registration.message)) {
     return end("UNCONFIRMED", registration.message + " before, so it was not submitted again.");
@@ -627,6 +635,11 @@ form.addEventListener("submit", async (e) => {
       }
       if (ctx.final) {
         finish(idx, wallet, username, ctx.final);
+        if (ctx.rateLimited) {
+          halt = true;
+          why = "Stopped: the site answered 'Too many registrations'. Wait a few minutes and run again. " +
+            "That wallet and its username are free again.";
+        }
       } else {
         // Verify in the background; the next wallet starts registering right away.
         pending.push(verify(ctx).catch((error) => {
@@ -822,9 +835,14 @@ class Handler(BaseHTTPRequestHandler):
             except urllib.error.HTTPError as error:
                 response = error
             with response:
+                body = response.read(100_000).decode("utf-8", "replace")
+                limited = bool(claimed and re.search(r"too many registrations", body, re.I))
+                if limited:
+                    release(*claimed)  # rejected, nothing stored: wallet and username stay free
                 self.reply(200, {
                     "upstreamStatus": response.getcode(),
-                    "body": response.read(100_000).decode("utf-8", "replace"),
+                    "body": body,
+                    "released": limited,
                 })
         except Exception as error:  # DNS, TLS, timeout, connection reset
             if claimed and not_delivered(error):
