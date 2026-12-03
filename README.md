@@ -122,8 +122,9 @@ A timeout counts as used, because the server may have stored it.
 
 ## Many wallets at once (each wallet used once)
 
-Paste any number of wallet addresses into the box, one per line, and tap **Start**. The tool goes
-through them one at a time, giving each wallet the next unused X username. The progress list shows
+Paste any number of wallet addresses into the box, one per line, and tap **Start**. The tool registers
+them one after another, giving each wallet the next unused X username; verification of each
+wallet runs in the background while the next one is registering. The progress list shows
 the result per wallet. **Stop after current wallet** halts the run, and it also stops by itself if
 3 wallets in a row are not VERIFIED (so a blocked site does not burn through your whole list).
 
@@ -134,6 +135,43 @@ wallet and username again; a timeout counts as used.
 
 To redo a wallet by hand, delete its line from `used_wallets.txt` (and its username from
 `used_usernames.txt`). Both files are local only and git-ignored.
+
+## Backup of used usernames and wallets
+
+`used_usernames.txt` and `used_wallets.txt` are the only record of what was already registered.
+They are git-ignored, so `git pull` keeps them, but deleting the folder or running
+`rm -f used_*.txt` loses them. Back them up (run inside the tool folder):
+
+```
+mkdir -p ~/qyro-backup
+cp used_usernames.txt used_wallets.txt ~/qyro-backup/
+```
+
+Keep dated copies:
+
+```
+mkdir -p ~/qyro-backup/$(date +%F) && cp used_*.txt ~/qyro-backup/$(date +%F)/
+```
+
+Restore:
+
+```
+cp ~/qyro-backup/used_usernames.txt ~/qyro-backup/used_wallets.txt ~/qyro-tool/
+```
+
+Copy from the VPS to your phone (run on the phone, replace `VPS_IP`):
+
+```
+scp root@VPS_IP:~/qyro-tool/used_*.txt ~/qyro-backup/
+```
+
+Copy from the phone to the VPS the other way round:
+
+```
+scp ~/qyro-tool/used_*.txt root@VPS_IP:~/qyro-tool/
+```
+
+Tip: back up after every batch. Receipt IDs are also in the page logs (**Copy** button).
 
 ## Troubleshooting
 
