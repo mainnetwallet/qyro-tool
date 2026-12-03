@@ -1295,6 +1295,10 @@ def main():
         server = QuietServer((HOST, PORT), Handler)
     except OSError as error:
         sys.exit(f"Port {PORT} is not available ({error}). Try: python qyro_server.py 8788")
+    if WORKER_URL:
+        print(f"Relay: ON. Registration and receipt calls go through {WORKER_URL}")
+    else:
+        print("Relay: OFF. Calls go directly from this machine to qyrolabs.space")
     if PUBLIC:
         print(f"Qyro tool running on port {PORT}. Open http://YOUR_VPS_IP:{PORT} (or {url} on this device)")
         print("Password protected." if AUTH_ON else "No password: anyone who knows the IP and port can use it. (--local = this device only)")
