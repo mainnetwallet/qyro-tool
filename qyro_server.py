@@ -443,71 +443,80 @@ function saveReceipt(wallet, receipt) {
   catch { log("WARN", "Could not save Receipt ID in this browser. Copy it from the logs."); }
 }
 
-async function run(wallet, username) {
+// Stage 1: register. Returns { final: status } when finished early, else a context for verify().
+async function register(wallet, username, tag) {
   const saved = loadReceipt(wallet);
   const receipt = saved || uuid4();
-  const done = (status, reason) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return status; };
-  log("INFO", (saved ? "Reusing saved Receipt ID: " : "Receipt ID generated: ") + receipt);
+  const end = (status, reason) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return { final: status }; };
+  log("INFO", tag + " " + (saved ? "Reusing saved Receipt ID: " : "Receipt ID generated: ") + receipt);
   show("Receipt ID: " + receipt + "\nWorking...");
 
   if (saved) {
-    const before = await call("Pre-check", "/api/receipt", { receiptId: receipt });
+    const before = await call(tag + " Pre-check", "/api/receipt", { receiptId: receipt });
     const found = judge(before, wallet, username);
     if (found === "match") {
-      return done("VERIFIED", "Already registered with this wallet and username. Nothing was re-submitted.");
+      return end("VERIFIED", "Already registered with this wallet and username. Nothing was re-submitted.");
     }
     if (found === "mismatch" || found === "unknown-shape") {
-      return done("UNCONFIRMED", "The saved receipt has a record that does not match your input. Nothing was submitted.");
+      return end("UNCONFIRMED", "The saved receipt has a record that does not match your input. Nothing was submitted.");
     }
     if (found === "unavailable" && before.kind === "unavailable") {
-      return done("UNCONFIRMED", "Could not check the earlier receipt, so nothing was re-submitted. Try again later.");
+      return end("UNCONFIRMED", "Could not check the earlier receipt, so nothing was re-submitted. Try again later.");
     }
   }
 
   saveReceipt(wallet, receipt);
-  const registration = await call("Registration", "/api/register",
+  const registration = await call(tag + " Registration", "/api/register",
     { address: wallet, xUsername: username, receiptId: receipt });
 
   if (registration.kind === "unavailable" && /already used/i.test(registration.message)) {
-    return done("UNCONFIRMED", registration.message + " before, so it was not submitted again.");
+    return end("UNCONFIRMED", registration.message + " before, so it was not submitted again.");
   }
 
   if (registration.kind === "unavailable" && /URLError/.test(registration.message)) {
     // The VPS never reached qyrolabs.space, so nothing was sent. The server freed the wallet
     // and username again; forget this receipt so a retry starts clean.
     clearReceipt(wallet);
-    return done("UNCONFIRMED", "The server could not reach qyrolabs.space, so nothing was registered " +
+    return end("UNCONFIRMED", "The server could not reach qyrolabs.space, so nothing was registered " +
       "and this wallet and username are still unused.\n" + registration.message +
       "\nOn the server run: python3 qyro_server.py --check");
   }
+
+  return { receipt, registration, wallet, username, tag };
+}
+
+// Stage 2: verify. Runs in the background while the next wallet is being registered.
+async function verify(ctx) {
+  const { receipt, registration, wallet, username, tag } = ctx;
+  const end = (status, reason) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return status; };
 
   // Verify even if registration failed: the server may have stored it anyway.
   let lookup, verdict;
   for (let attempt = 1; attempt <= 3; attempt++) {
     await sleep(attempt * 1500);
-    lookup = await call("Verification " + attempt + "/3", "/api/receipt", { receiptId: receipt });
+    lookup = await call(tag + " Verification " + attempt + "/3", "/api/receipt", { receiptId: receipt });
     verdict = judge(lookup, wallet, username);
     if (verdict === "match" || verdict === "mismatch") break;
   }
 
   if (verdict === "match") {
-    return done("VERIFIED", "Receipt lookup returned your wallet and X username.");
+    return end("VERIFIED", "Receipt lookup returned your wallet and X username.");
   }
   if (verdict === "mismatch") {
-    return done("UNCONFIRMED", "Receipt lookup returned a different wallet or username.");
+    return end("UNCONFIRMED", "Receipt lookup returned a different wallet or username.");
   }
   if (registration.kind === "server-error") {
-    return done("UNCONFIRMED", "Server rejected the request: " + registration.message +
+    return end("UNCONFIRMED", "Server rejected the request: " + registration.message +
       "\nThe wallet may have been registered earlier under another receipt.");
   }
   if (verdict === "empty" && registration.kind === "result") {
     // Confirm what "no record" looks like, using a random ID that cannot exist.
-    const control = await call("Control (random ID)", "/api/receipt", { receiptId: uuid4() });
+    const control = await call(tag + " Control (random ID)", "/api/receipt", { receiptId: uuid4() });
     if (control.kind === "result" && control.result === lookup.result) {
-      return done("NOT REGISTERED", "The server has no record for this receipt.");
+      return end("NOT REGISTERED", "The server has no record for this receipt.");
     }
   }
-  return done("UNCONFIRMED", "Could not verify. Do not assume you are registered.");
+  return end("UNCONFIRMED", "Could not verify. Do not assume you are registered.");
 }
 
 const stopButton = document.getElementById("stop");
@@ -573,32 +582,53 @@ form.addEventListener("submit", async (e) => {
   stopButton.disabled = false;
   stopButton.style.display = "block";
   const tally = {};
-  let count = 0, failStreak = 0, why = "";
+  let count = 0, finished = 0, failStreak = 0, halt = false, why = "";
+  const pending = [];
+
+  // Called when a wallet is completely done (registered and verified).
+  const finish = (idx, wallet, username, status) => {
+    finished++;
+    tally[status] = (tally[status] || 0) + 1;
+    addBatchLine(idx + ". " + wallet.slice(0, 8) + "..." + wallet.slice(-6) + " @" + username + " -> " + status);
+    failStreak = status === "VERIFIED" ? 0 : failStreak + 1;
+    if (failStreak >= 3 && !halt) {
+      halt = true;
+      why = "Stopped: 3 wallets in a row were not verified. Check the logs before continuing.";
+    }
+    button.textContent = "Registering " + count + "/" + todo.length + " (done " + finished + ")...";
+  };
+
   try {
     for (const wallet of todo) {
       if (stopRequested) { why = "Stopped by you."; break; }
+      if (halt) break;
       const username = await refreshUsername();
       if (!username) { why = "No unused usernames left."; break; }
       count++;
-      button.textContent = "Working " + count + "/" + todo.length + "...";
-      log("INFO", "Wallet " + count + "/" + todo.length, { wallet, username });
-      let status;
+      const idx = count, tag = "[" + idx + "/" + todo.length + "]";
+      button.textContent = "Registering " + count + "/" + todo.length + " (done " + finished + ")...";
+      log("INFO", tag + " Wallet", { wallet, username });
+      let ctx;
       try {
-        status = await run(wallet, username);
+        ctx = await register(wallet, username, tag);
       } catch (error) {
-        log("ERROR", error.name + ": " + error.message);
+        log("ERROR", tag + " " + error.name + ": " + error.message);
         setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
-        status = "UNCONFIRMED";
+        ctx = { final: "UNCONFIRMED" };
       }
-      tally[status] = (tally[status] || 0) + 1;
-      addBatchLine(count + ". " + wallet.slice(0, 8) + "..." + wallet.slice(-6) + " @" + username + " -> " + status);
-      failStreak = status === "VERIFIED" ? 0 : failStreak + 1;
-      if (failStreak >= 3) {
-        why = "Stopped: 3 wallets in a row were not verified. Check the logs before continuing.";
-        break;
+      if (ctx.final) {
+        finish(idx, wallet, username, ctx.final);
+      } else {
+        // Verify in the background; the next wallet starts registering right away.
+        pending.push(verify(ctx).catch((error) => {
+          log("ERROR", tag + " " + error.name + ": " + error.message);
+          setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
+          return "UNCONFIRMED";
+        }).then((status) => finish(idx, wallet, username, status)));
       }
-      if (count < todo.length && !stopRequested) await sleep(2000);
+      if (count < todo.length && !stopRequested && !halt) await sleep(1000);
     }
+    await Promise.all(pending);
   } finally {
     button.disabled = false;
     button.textContent = "Start";
