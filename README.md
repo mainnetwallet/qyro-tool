@@ -2,11 +2,13 @@
 
 ## Run (Termux)
 
-    pkg install python          # once
-    cd qyro                     # folder holding both files
-    python qyro_server.py
+Only one file is needed. The web page is built into `qyro_server.py`.
 
-Open http://127.0.0.1:8787 in the phone browser. Opening the HTML file directly will not work.
+    pkg install python          # once
+    python qyro_server.py       # prints http://127.0.0.1:8787
+
+Open http://127.0.0.1:8787 in the phone browser, enter wallet + X username, tap Register.
+Keep Termux open while using it. Stop with Ctrl+C. Different port: `python qyro_server.py 8788`.
 
 ## Why a backend
 
