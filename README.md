@@ -41,9 +41,10 @@ Install and start (once):
     cd qyro-tool
     python3 qyro_server.py --public
 
-`--public` makes the page reachable from outside. It prints a **password** and saves it in
-`qyro_password.txt` (edit that file, or set `QYRO_PASSWORD=...`, to use your own). Then open
-**http://VPS_IP:8787** in any browser, type any user name and that password.
+`--public` makes the page reachable from outside, with **no password**. Open
+**http://VPS_IP:8787** in any browser. Anyone who knows the IP and port can use it, so open the
+firewall only for your own IP if you can (below). To add a password anyway, start it with
+`QYRO_PASSWORD=yourpass python3 qyro_server.py --public` (the browser then asks for it; any user name).
 
 If the page does not load, open the port in the firewall. On the VPS:
 
@@ -53,9 +54,8 @@ and also in your VPS provider's panel (security group / firewall) if it has one.
 your own IP, `sudo ufw allow from YOUR_IP to any port 8787 proto tcp`. Another port:
 `python3 qyro_server.py 8788 --public`.
 
-The connection is plain http, so the password is not encrypted on the way. Use a long password and,
-if you can, allow only your own IP. Safest option: skip `--public` and use an SSH tunnel instead
-(run on your own device, keep it open, then browse http://127.0.0.1:8787):
+Safest option: skip `--public` and use an SSH tunnel instead (run on your own device, keep it open,
+then browse http://127.0.0.1:8787):
 
     ssh -L 8787:127.0.0.1:8787 youruser@VPS_IP
 
@@ -90,7 +90,7 @@ as your normal user:
     sudo systemctl daemon-reload
     sudo systemctl enable --now qyro
 
-Check it with `systemctl status qyro`, see logs (and the password) with `journalctl -u qyro -f`.
+Check it with `systemctl status qyro`, see logs with `journalctl -u qyro -f`.
 
 Update later: `cd qyro-tool && git pull`, then run `python3 qyro_server.py --public` again (it stops
 the old copy by itself), or `sudo systemctl restart qyro` if you use systemd. Note: running it by

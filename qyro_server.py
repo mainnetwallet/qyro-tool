@@ -63,7 +63,6 @@ def pool_state():
     return (unused[0] if unused else None), len(unused)
 
 
-PASSWORD_FILE = os.path.join(BASE_DIR, "qyro_password.txt")
 WALLET_FILE = os.path.join(BASE_DIR, "used_wallets.txt")
 WALLET_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 
@@ -107,31 +106,9 @@ def release(wallet, name):
                 handle.write("".join(i + "\n" for i in items if i != drop))
 
 
-def load_password(create):
-    """Password for --public mode: QYRO_PASSWORD, else qyro_password.txt (created when missing)."""
-    env = os.environ.get("QYRO_PASSWORD", "").strip()
-    if env:
-        return env
-    try:
-        with open(PASSWORD_FILE, encoding="utf-8") as handle:
-            text = handle.read().strip()
-        if text:
-            return text
-    except FileNotFoundError:
-        pass
-    if not create:
-        return ""
-    text = secrets.token_urlsafe(12)
-    with open(PASSWORD_FILE, "w", encoding="utf-8") as handle:
-        handle.write(text + "\n")
-    try:
-        os.chmod(PASSWORD_FILE, 0o600)
-    except OSError:
-        pass
-    return text
-
-
-PASSWORD = load_password(create=PUBLIC)
+# --public needs no password. To add one anyway, start with: QYRO_PASSWORD=yourpass python3 qyro_server.py --public
+PASSWORD = os.environ.get("QYRO_PASSWORD", "").strip()
+AUTH_ON = PUBLIC and bool(PASSWORD)
 
 
 def not_delivered(error):
@@ -655,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
         return host if host in (f"127.0.0.1:{port}", f"localhost:{port}") else None
 
     def authorized(self):
-        if not PUBLIC:
+        if not AUTH_ON:
             return True
         header = self.headers.get("Authorization", "")
         if not header.startswith("Basic "):
@@ -755,8 +732,15 @@ def stop_old_instance():
     request = urllib.request.Request(
         base + "/api/shutdown", data=b"{}", method="POST",
         headers={"Content-Type": "application/json", "Origin": base})
-    if PASSWORD:  # an older copy started with --public asks for it
-        token = base64.b64encode(("qyro:" + PASSWORD).encode()).decode()
+    secret = PASSWORD
+    if not secret:  # an older copy may have been started with a generated password
+        try:
+            with open(os.path.join(BASE_DIR, "qyro_password.txt"), encoding="utf-8") as handle:
+                secret = handle.read().strip()
+        except OSError:
+            secret = ""
+    if secret:
+        token = base64.b64encode(("qyro:" + secret).encode()).decode()
         request.add_header("Authorization", "Basic " + token)
     try:
         # No proxies: this is a local call, and a VPS may have proxy variables set.
@@ -785,7 +769,7 @@ def main():
         sys.exit(f"Port {PORT} is not available ({error}). Try: python qyro_server.py 8788")
     if PUBLIC:
         print(f"Qyro tool running on port {PORT} (public). Open http://YOUR_VPS_IP:{PORT}")
-        print(f"Login: any user name, password: {PASSWORD}   (saved in {PASSWORD_FILE})")
+        print("Password protected." if AUTH_ON else "No password: anyone who knows the IP and port can use it.")
         print("Open the port in the VPS firewall if the page does not load. Press Ctrl+C to stop.")
     else:
         print(f"Qyro tool running -> {url}")
