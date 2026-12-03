@@ -24,8 +24,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ARGS = sys.argv[1:]
 PORT = next((int(a) for a in ARGS if a.isdigit()), 8787)
-# --public: listen on every address so the page opens at http://VPS_IP:PORT. A password is then required.
-PUBLIC = "--public" in ARGS
+# By default the page listens on every address, so it opens at http://VPS_IP:PORT.
+# --local keeps it on this device only (127.0.0.1). The old --public flag is still accepted.
+PUBLIC = "--local" not in ARGS
 HOST = "0.0.0.0" if PUBLIC else "127.0.0.1"
 UPSTREAM = "https://qyrolabs.space"
 SITE = "https://qyrolabs.space"
@@ -106,7 +107,7 @@ def release(wallet, name):
                 handle.write("".join(i + "\n" for i in items if i != drop))
 
 
-# --public needs no password. To add one anyway, start with: QYRO_PASSWORD=yourpass python3 qyro_server.py --public
+# No password by default. To add one: QYRO_PASSWORD=yourpass python3 qyro_server.py
 PASSWORD = os.environ.get("QYRO_PASSWORD", "").strip()
 AUTH_ON = PUBLIC and bool(PASSWORD)
 
@@ -768,8 +769,8 @@ def main():
     except OSError as error:
         sys.exit(f"Port {PORT} is not available ({error}). Try: python qyro_server.py 8788")
     if PUBLIC:
-        print(f"Qyro tool running on port {PORT} (public). Open http://YOUR_VPS_IP:{PORT}")
-        print("Password protected." if AUTH_ON else "No password: anyone who knows the IP and port can use it.")
+        print(f"Qyro tool running on port {PORT}. Open http://YOUR_VPS_IP:{PORT} (or {url} on this device)")
+        print("Password protected." if AUTH_ON else "No password: anyone who knows the IP and port can use it. (--local = this device only)")
         print("Open the port in the VPS firewall if the page does not load. Press Ctrl+C to stop.")
     else:
         print(f"Qyro tool running -> {url}")

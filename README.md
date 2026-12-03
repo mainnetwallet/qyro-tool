@@ -6,6 +6,10 @@ The web page is built into `qyro_server.py`, and it needs only Python 3 (no extr
 After starting it, open **http://127.0.0.1:8787** in a browser, paste your wallets (one per line) and tap Start. X usernames are picked automatically.
 Stop with Ctrl+C. To use another port: `python qyro_server.py 8788`.
 
+By default the page is also reachable from other devices (`http://DEVICE_IP:8787`, on a VPS
+`http://VPS_IP:8787`), with no password. To keep it on this device only, start it with
+`python qyro_server.py --local`.
+
 **Restart = just run it again.** If an older copy of this tool is already running on the same port,
 `python qyro_server.py` first stops it, then starts a fresh one. Only a copy of this tool is stopped;
 if some other program uses the port, you get a "port not available" message instead. (A copy
@@ -39,12 +43,12 @@ Install and start (once):
     sudo apt update && sudo apt install -y git python3
     git clone https://github.com/mainnetwallet/qyro-tool.git
     cd qyro-tool
-    python3 qyro_server.py --public
+    python3 qyro_server.py
 
-`--public` makes the page reachable from outside, with **no password**. Open
-**http://VPS_IP:8787** in any browser. Anyone who knows the IP and port can use it, so open the
-firewall only for your own IP if you can (below). To add a password anyway, start it with
-`QYRO_PASSWORD=yourpass python3 qyro_server.py --public` (the browser then asks for it; any user name).
+This one command is enough. Open **http://VPS_IP:8787** in any browser. There is no password, so
+anyone who knows the IP and port can use it: open the firewall only for your own IP if you can
+(below). To add a password anyway, start it with `QYRO_PASSWORD=yourpass python3 qyro_server.py`
+(the browser then asks for it; any user name).
 
 If the page does not load, open the port in the firewall. On the VPS:
 
@@ -52,10 +56,10 @@ If the page does not load, open the port in the firewall. On the VPS:
 
 and also in your VPS provider's panel (security group / firewall) if it has one. Safer: allow only
 your own IP, `sudo ufw allow from YOUR_IP to any port 8787 proto tcp`. Another port:
-`python3 qyro_server.py 8788 --public`.
+`python3 qyro_server.py 8788`.
 
-Safest option: skip `--public` and use an SSH tunnel instead (run on your own device, keep it open,
-then browse http://127.0.0.1:8787):
+Safest option: start with `python3 qyro_server.py --local` (this device only) and use an SSH tunnel
+(run it on your own device, keep it open, then browse http://127.0.0.1:8787):
 
     ssh -L 8787:127.0.0.1:8787 youruser@VPS_IP
 
@@ -67,7 +71,7 @@ Keep the server alive after you log out. Option A, tmux:
 
     sudo apt install -y tmux
     tmux new -s qyro
-    python3 qyro_server.py --public
+    python3 qyro_server.py
     # detach: press Ctrl+B, then D.   Come back later: tmux attach -t qyro
 
 Option B, systemd (starts again after a reboot or crash). Run this inside the `qyro-tool` folder
@@ -81,7 +85,7 @@ as your normal user:
     [Service]
     User=$USER
     WorkingDirectory=$PWD
-    ExecStart=/usr/bin/python3 qyro_server.py --public
+    ExecStart=/usr/bin/python3 qyro_server.py
     Restart=on-failure
 
     [Install]
@@ -92,7 +96,7 @@ as your normal user:
 
 Check it with `systemctl status qyro`, see logs with `journalctl -u qyro -f`.
 
-Update later: `cd qyro-tool && git pull`, then run `python3 qyro_server.py --public` again (it stops
+Update later: `cd qyro-tool && git pull`, then run `python3 qyro_server.py` again (it stops
 the old copy by itself), or `sudo systemctl restart qyro` if you use systemd. Note: running it by
 hand while the systemd service is active replaces the service's copy, and systemd does not start it
 again because it exited cleanly. Use `sudo systemctl restart qyro` to keep it under systemd.
