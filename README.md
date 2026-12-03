@@ -15,19 +15,32 @@ Single file, Python 3 standard library only, no dependencies.
 
 ## Quick start
 
+**1. Install and download**
+
 ```bash
 git clone https://github.com/mainnetwallet/qyro-tool.git
 cd qyro-tool
+```
+
+**2. Start the tool** (pick one)
+
+Normal, direct connection:
+
+```bash
 python3 qyro_server.py --local
 ```
 
-Open <http://127.0.0.1:8787>, paste wallets, press **Start**.
-
-**START WORKER**
+Through your Cloudflare Worker (hides your IP, see [Cloudflare Worker relay](#cloudflare-worker-relay-optional)):
 
 ```bash
-python3 qyro_server.py --local --worker https://quro.mainwalletbd.workers.dev
+python3 qyro_server.py --local \
+  --worker https://quro.mainwalletbd.workers.dev
 ```
+
+**3. Use it**
+
+Open <http://127.0.0.1:8787>, paste wallets, press **Start**.
+Stop the tool with `Ctrl+C`.
 
 | Platform | Setup |
 |---|---|
