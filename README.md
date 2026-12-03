@@ -43,6 +43,7 @@ python3 qyro_server.py [PORT] [--local] [--check] [--ipv6]
 | `--local` | Listen on `127.0.0.1` only. Without it the page is reachable at `http://DEVICE_IP:PORT`. |
 | `--check` | Test DNS, TCP and HTTPS access to qyrolabs.space from this machine, then exit. |
 | `--ipv6` | Allow IPv6 for upstream connections. By default IPv4 is forced. |
+| `--worker URL` | Send the two upstream calls through your own Cloudflare Worker (see below). Needs `QYRO_WORKER_KEY`. |
 
 Environment: `QYRO_PASSWORD=secret` enables HTTP Basic auth (any user name).
 
@@ -117,6 +118,24 @@ sudo systemctl daemon-reload && sudo systemctl enable --now qyro
 ```
 
 Update: `git pull`, then `sudo systemctl restart qyro` (or run the script again without systemd).
+
+## Cloudflare Worker relay (optional)
+
+Hides your own IP from the site: the two upstream calls go to your Worker, and the Worker calls
+qyrolabs.space. `worker.js` only forwards the two Qyro calls and rejects anything without your key.
+It is a privacy layer, not full anonymity: Cloudflare still sees your IP, and the site sees
+Cloudflare's. It does not change or bypass the site's limits, and the tool still stops on
+`RATE LIMITED`.
+
+1. Cloudflare dashboard > Workers & Pages > Create > Worker. Paste `worker.js`, then Deploy.
+2. Worker > Settings > Variables and Secrets > add a **Secret** named `PROXY_KEY` (a long random string).
+3. Run the tool with the same key:
+
+```bash
+export QYRO_WORKER_KEY=the-same-long-random-string
+python3 qyro_server.py --local --worker https://name.account.workers.dev
+python3 qyro_server.py --check --worker https://name.account.workers.dev   # test the Worker
+```
 
 ## Statuses
 

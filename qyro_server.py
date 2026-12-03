@@ -30,6 +30,20 @@ PUBLIC = "--local" not in ARGS
 HOST = "0.0.0.0" if PUBLIC else "127.0.0.1"
 UPSTREAM = "https://qyrolabs.space"
 SITE = "https://qyrolabs.space"
+
+# Optional private relay (your own Cloudflare Worker, see worker.js and the README):
+#   QYRO_WORKER_KEY=secret python3 qyro_server.py --local --worker https://name.account.workers.dev
+WORKER_URL = ""
+if "--worker" in ARGS:
+    _i = ARGS.index("--worker")
+    WORKER_URL = (ARGS[_i + 1] if _i + 1 < len(ARGS) else "").rstrip("/")
+    if not (WORKER_URL.startswith("https://") or WORKER_URL.startswith(("http://127.0.0.1", "http://localhost"))):
+        sys.exit("--worker needs your Worker URL, for example https://name.account.workers.dev")
+WORKER_KEY = os.environ.get("QYRO_WORKER_KEY", "").strip()
+if WORKER_URL:
+    if not WORKER_KEY:
+        sys.exit("Set the same secret as the Worker's PROXY_KEY first: export QYRO_WORKER_KEY=yourkey")
+    UPSTREAM = WORKER_URL
 REGISTER_FN = "47ce1ab0de6bb548a0389b52ddf4f8f1745f0c9aa1d2861218248eb44ba77321"
 RECEIPT_FN = "017a8c071de4a0d86c526575b62c36117ab84d1f7f16df0b280aee4a97bbc3b2"
 
@@ -1157,6 +1171,8 @@ class Handler(BaseHTTPRequestHandler):
                 "User-Agent": self.headers.get("User-Agent", "qyro-local-tool"),
             },
         )
+        if WORKER_URL:
+            request.add_header("x-proxy-key", WORKER_KEY)
         try:
             try:
                 try:
@@ -1187,10 +1203,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def check_network():
     """python3 qyro_server.py --check : can this machine reach qyrolabs.space?"""
-    host = SITE.split("//")[1]
+    target = WORKER_URL or SITE
+    host, _, port = target.split("//")[1].split("/")[0].partition(":")
+    port = int(port) if port.isdigit() else 443
     print(f"Checking {host} from this machine...")
     try:
-        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as error:
         print(f"DNS lookup FAILED: {error}")
         return
@@ -1209,15 +1227,16 @@ def check_network():
         print("        blocks this IP). The tool cannot work from here. Try another server or network.")
         return
     try:
-        request = urllib.request.Request(SITE + "/", headers={"User-Agent": "qyro-check"})
+        request = urllib.request.Request(target + ("/health" if WORKER_URL else "/"),
+                                         headers={"User-Agent": "qyro-check"})
         with OPENER.open(request, timeout=15) as response:
-            print(f"HTTPS GET /: HTTP {response.getcode()}")
+            print(f"HTTPS GET {'/health' if WORKER_URL else '/'}: HTTP {response.getcode()}")
     except urllib.error.HTTPError as error:
-        print(f"HTTPS GET /: HTTP {error.code} (the site answered, so it is reachable)")
+        print(f"HTTPS GET: HTTP {error.code} (it answered, so it is reachable)")
     except Exception as error:
         print(f"HTTPS GET / FAILED: {type(error).__name__}: {error}")
         return
-    print("RESULT: the site is reachable from this machine.")
+    print("RESULT: the Worker is reachable from this machine." if WORKER_URL else "RESULT: the site is reachable from this machine.")
 
 
 def stop_old_instance():
