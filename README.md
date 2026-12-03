@@ -38,15 +38,15 @@ python3 qyro_server.py --local \
   --worker https://quro.mainwalletbd.workers.dev
 ```
 
-Through the Webshare HTTP proxy (the tool reads `HTTP_PROXY` / `HTTPS_PROXY`):
+Through the Webshare HTTP proxy:
 
 ```bash
-export HTTP_PROXY="http://evagoyjw:e0tw8yibx7pe@45.38.107.97:6014"
-export HTTPS_PROXY="$HTTP_PROXY"
-python3 qyro_server.py --local
+python3 qyro_server.py --local \
+  --proxy http://evagoyjw:e0tw8yibx7pe@45.38.107.97:6014
 ```
 
-Check the proxy first: `curl --proxy "$HTTP_PROXY" https://ipv4.webshare.io/` should print `45.38.107.97`.
+Check the proxy first: `curl --proxy "http://evagoyjw:e0tw8yibx7pe@45.38.107.97:6014" https://ipv4.webshare.io/`
+should print `45.38.107.97`. Without `--proxy`, the standard `HTTP_PROXY` / `HTTPS_PROXY` variables still work.
 
 **3. Use it**
 

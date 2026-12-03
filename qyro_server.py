@@ -41,6 +41,14 @@ if "--worker" in ARGS:
     WORKER_URL = (ARGS[_i + 1] if _i + 1 < len(ARGS) else "").rstrip("/")
     if not (WORKER_URL.startswith("https://") or WORKER_URL.startswith(("http://127.0.0.1", "http://localhost"))):
         sys.exit("--worker needs your Worker URL, for example https://name.account.workers.dev")
+# Optional HTTP proxy: python3 qyro_server.py --local --proxy http://USER:PASS@HOST:PORT
+# If --proxy is not given, the standard HTTP_PROXY / HTTPS_PROXY variables are used as before.
+PROXY_URL = ""
+if "--proxy" in ARGS:
+    _j = ARGS.index("--proxy")
+    PROXY_URL = (ARGS[_j + 1] if _j + 1 < len(ARGS) else "").strip()
+    if not PROXY_URL.startswith(("http://", "https://")):
+        sys.exit("--proxy needs a proxy URL, for example http://USER:PASS@HOST:PORT")
 WORKER_KEY = os.environ.get("QYRO_WORKER_KEY", "").strip()
 if WORKER_URL:
     UPSTREAM = WORKER_URL
@@ -1023,7 +1031,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-OPENER = urllib.request.build_opener(NoRedirect)
+if PROXY_URL:
+    OPENER = urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": PROXY_URL, "https": PROXY_URL}), NoRedirect)
+else:
+    OPENER = urllib.request.build_opener(NoRedirect)
 
 # "What is my IP" services, tried in order. Used to show which public IP the calls go out from.
 IP_SOURCES = ("https://www.cloudflare.com/cdn-cgi/trace", "https://api.ipify.org")
@@ -1237,7 +1249,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             label = f"Receipt lookup {data['receiptId'][:8]}"
         # Through the Worker, the site is called from the Worker's IP, which the Worker reports back.
-        via = "worker" if WORKER_URL else "direct"
+        via = "worker" if WORKER_URL else ("proxy" if PROXY_URL else "direct")
         lookup_ip = None if WORKER_URL else start_ip_lookup()
         started = time.time()
         try:
@@ -1374,6 +1386,8 @@ def main():
         sys.exit(f"Port {PORT} is not available ({error}). Try: python qyro_server.py 8788")
     if WORKER_URL:
         print(f"Relay: ON. Registration and receipt calls go through {WORKER_URL}")
+    elif PROXY_URL:
+        print(f"Proxy: ON. Calls go through {PROXY_URL.split('@')[-1]}")
     else:
         print("Relay: OFF. Calls go directly from this machine to qyrolabs.space")
     if PUBLIC:
