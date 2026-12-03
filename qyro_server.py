@@ -184,6 +184,11 @@ button:disabled{opacity:.5}
 .INFO{color:#aab6d0}
 .OK{color:#6ee7a0}
 #pool{font-size:12px;opacity:.7;margin:4px 0 10px}
+.downloads{display:flex;gap:8px;margin-top:14px}
+.downloads a{
+  flex:1;padding:10px 8px;text-align:center;font-size:12px;font-weight:bold;
+  color:#aab6d0;text-decoration:none;border:1px solid #293653;border-radius:10px;background:#0b1427
+}
 .WARN{color:#ffd166}
 .ERROR{color:#ff7b7b}
 </style>
@@ -198,6 +203,10 @@ button:disabled{opacity:.5}
     <label for="wallets">Wallet Addresses (one per line)</label>
     <textarea id="wallets" rows="7" placeholder="0x...&#10;0x..." required></textarea>
     <div id="pool"></div>
+    <div class="downloads">
+      <a href="/download/used-usernames" download="used_usernames.txt">Download used X usernames</a>
+      <a href="/download/used-wallets" download="used_wallets.txt">Download used wallets</a>
+    </div>
 
     <button id="submit" type="submit">Start</button>
     <button id="stop" type="button">Stop after current wallet</button>
@@ -739,6 +748,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/wallets":
             with POOL_LOCK:
                 return self.reply(200, {"done": read_wallets(WALLET_FILE)})
+        if self.path in ("/download/used-usernames", "/download/used-wallets"):
+            names = self.path.endswith("usernames")
+            with POOL_LOCK:
+                items = read_names(USED_FILE) if names else read_wallets(WALLET_FILE)
+            filename = "used_usernames.txt" if names else "used_wallets.txt"
+            return self.reply(200, "".join(i + "\n" for i in items).encode("utf-8"),
+                              "text/plain; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="{filename}"'})
         if self.path == "/api/username":
             with POOL_LOCK:
                 name, remaining = pool_state()

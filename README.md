@@ -147,7 +147,10 @@ mkdir -p ~/qyro-backup
 cp used_usernames.txt used_wallets.txt ~/qyro-backup/
 ```
 
-Keep dated copies:
+Easiest: in the page, tap **Download used X usernames** or **Download used wallets** (under the
+username counter). The browser saves `used_usernames.txt` / `used_wallets.txt` to your phone.
+
+Or copy by command. Keep dated copies:
 
 ```
 mkdir -p ~/qyro-backup/$(date +%F) && cp used_*.txt ~/qyro-backup/$(date +%F)/
