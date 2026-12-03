@@ -23,6 +23,12 @@ python3 qyro_server.py --local
 
 Open <http://127.0.0.1:8787>, paste wallets, press **Start**.
 
+Through your Cloudflare Worker relay (see below):
+
+```bash
+python3 qyro_server.py --local --worker https://quro.mainwalletbd.workers.dev
+```
+
 | Platform | Setup |
 |---|---|
 | Termux (Android) | `pkg update && pkg install git python` |
