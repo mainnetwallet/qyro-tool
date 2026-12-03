@@ -122,110 +122,226 @@ PAGE_HTML = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Qyro Registration (Unofficial Tool)</title>
+<script>
+try { var m = localStorage.getItem("qyro-theme"); if (m === "light" || m === "dark") document.documentElement.setAttribute("data-theme", m); } catch (e) {}
+</script>
 <style>
+:root{
+  --bg:#F4F5FA;--card:#fff;--line:#E4E7F1;--text:#1B2033;--muted:#6B7390;--field:#F7F8FC;
+  --accent:#4F5BD5;--on-accent:#fff;--track:#ECEEF6;--logbg:#fff;
+  --ok:#1F7A55;--ok-bg:#E4F6EE;--warn:#8A5B0E;--warn-bg:#FDF3DC;--err:#B93636;--err-bg:#FCE9E9;--work:#3A45B5;--work-bg:#ECEEFB;
+  --dot-ok:#1F9D6B;--dot-warn:#D99A1E
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b1020;--card:#151e33;--line:#293653;--text:#E8ECF8;--muted:#aab6d0;--field:#0b1427;
+    --accent:#7895ff;--on-accent:#081126;--track:#0b1427;--logbg:#060b17;
+    --ok:#6ee7a0;--ok-bg:rgba(110,231,160,.12);--warn:#ffd166;--warn-bg:rgba(255,209,102,.12);--err:#ff7b7b;--err-bg:rgba(255,123,123,.12);--work:#9db2ff;--work-bg:rgba(120,149,255,.14);
+    --dot-ok:#6ee7a0;--dot-warn:#ffd166
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b1020;--card:#151e33;--line:#293653;--text:#E8ECF8;--muted:#aab6d0;--field:#0b1427;
+  --accent:#7895ff;--on-accent:#081126;--track:#0b1427;--logbg:#060b17;
+  --ok:#6ee7a0;--ok-bg:rgba(110,231,160,.12);--warn:#ffd166;--warn-bg:rgba(255,209,102,.12);--err:#ff7b7b;--err-bg:rgba(255,123,123,.12);--work:#9db2ff;--work-bg:rgba(120,149,255,.14);
+  --dot-ok:#6ee7a0;--dot-warn:#ffd166
+}
 *{box-sizing:border-box}
+html{color-scheme:light dark}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
 body{
-  margin:0;min-height:100vh;display:grid;place-items:center;
-  padding:20px;background:#0b1020;color:#fff;
-  font-family:Arial,sans-serif
+  margin:0;background:var(--bg);color:var(--text);min-height:100vh;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.5
 }
-.card{
-  width:100%;max-width:430px;padding:26px;
-  background:#151e33;border:1px solid #293653;
-  border-radius:18px;min-width:0
+.app{max-width:480px;margin:0 auto;padding:16px 16px calc(92px + env(safe-area-inset-bottom))}
+button{font:inherit;cursor:pointer}
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:10px}
+.mark{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:600;font-size:17px}
+.brand b{display:block;font-size:16px;font-weight:600;line-height:1.2}
+.brand span{font-size:12px;color:var(--muted)}
+.chip{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok)}
+.chip.work{background:var(--work-bg);color:var(--work)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.tab[hidden]{display:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:10px;min-width:0}
+.between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.end{align-items:flex-end}
+.label{font-size:12px;color:var(--muted)}
+.big{font-size:30px;font-weight:600;line-height:1.1}
+.track{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin:12px 0}
+.fill{height:100%;width:0;background:var(--accent);border-radius:4px;transition:width .35s}
+.small{font-size:12px;color:var(--muted)}
+.small b{color:var(--text);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.tile .label{display:flex;align-items:center;gap:6px}
+.tile .label i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.tile b{font-size:22px;font-weight:600}
+.head{font-size:14px;font-weight:600}
+label{display:block}
+textarea{
+  width:100%;margin-top:10px;padding:12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--field);color:var(--text);outline:none;resize:vertical;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px
 }
-h2{margin:0 0 8px}
-p{color:#aab6d0;font-size:14px;line-height:1.5}
-label{display:block;margin:18px 0 8px;font-size:14px}
-input,textarea{
-  width:100%;padding:14px;border-radius:10px;
-  border:1px solid #394967;background:#0b1427;
-  color:white;font-size:15px;outline:none
-}
-input:focus,textarea:focus{border-color:#829cff}
-textarea{resize:vertical;font-family:monospace;font-size:13px;box-sizing:border-box}
-#batch{display:none;margin-top:16px;padding:14px;border-radius:10px;background:#0b1427;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.6;font-family:monospace}
-#stop{display:none;background:#ff7b7b}
-button{
-  width:100%;padding:15px;margin-top:22px;
-  border:0;border-radius:10px;background:#7895ff;
-  color:#081126;font-size:16px;font-weight:bold;
-  cursor:pointer
-}
-button:disabled{opacity:.5}
-#result{
-  display:none;margin-top:20px;padding:14px;
-  border-radius:10px;background:#0b1427;
-  white-space:pre-wrap;overflow-wrap:anywhere;
-  font-size:13px;line-height:1.6
-}
-#status{
-  display:none;margin-top:20px;padding:14px;border-radius:10px;
-  border:1px solid;font-weight:bold;text-align:center
-}
-#status.VERIFIED{color:#6ee7a0}
-#status.NOTREG{color:#ff7b7b}
-#status.UNCONFIRMED{color:#ffd166}
-.log-head{
-  display:flex;align-items:center;gap:8px;margin-top:22px
-}
-.log-head strong{flex:1;font-size:14px}
-.log-head button{
-  width:auto;margin:0;padding:8px 12px;font-size:12px
-}
+textarea:focus{border-color:var(--accent)}
+#count{font-size:12px;color:var(--muted);margin-top:8px}
+#pool{font-size:12px;color:var(--warn);margin-top:2px}
+#pool:empty{display:none}
+.actions{display:flex;gap:8px;margin-top:14px}
+.primary{flex:1;height:46px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:15px}
+.primary:disabled{opacity:.6}
+#stop{display:none;height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--err)}
+#stop:disabled{opacity:.6}
+.h{font-size:13px;font-weight:600;margin:6px 4px 8px}
+.tools{display:flex;gap:6px}
+.icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--muted);padding:0}
+.list{padding:2px 14px}
+.row{display:flex;align-items:center;gap:10px;padding:11px 0}
+.row+.row{border-top:1px solid var(--line)}
+.row-main{flex:1;min-width:0}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
+.row .sub{font-size:11px;color:var(--muted)}
+.badge{font-size:11px;padding:3px 9px;border-radius:999px;white-space:nowrap;background:var(--track);color:var(--muted)}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.err{background:var(--err-bg);color:var(--err)}
+.badge.work{background:var(--work-bg);color:var(--work)}
+.empty{padding:14px 0;font-size:13px;color:var(--muted);text-align:center}
+.empty.gone{display:none}
+#batch{display:none;margin-bottom:10px;padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#status{display:none;margin-bottom:10px;padding:12px;border-radius:12px;border:1px solid;font-weight:600;text-align:center}
+#status.VERIFIED{color:var(--ok);background:var(--ok-bg);border-color:var(--ok)}
+#status.NOTREG{color:var(--err);background:var(--err-bg);border-color:var(--err)}
+#status.UNCONFIRMED{color:var(--warn);background:var(--warn-bg);border-color:var(--warn)}
+#result{display:none;margin-bottom:10px;padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
 #logs{
-  margin-top:10px;padding:12px;height:280px;overflow:auto;
-  border-radius:10px;border:1px solid #293653;background:#060b17;
-  font-family:monospace;font-size:12px;line-height:1.5;
+  padding:12px;height:300px;overflow:auto;border-radius:14px;border:1px solid var(--line);background:var(--logbg);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.6;
   white-space:pre-wrap;overflow-wrap:anywhere
 }
-.INFO{color:#aab6d0}
-.OK{color:#6ee7a0}
-#pool{font-size:12px;opacity:.7;margin:4px 0 10px}
-#count{font-size:13px;font-weight:bold;color:#aab6d0;margin:8px 0 0}
-.downloads{display:flex;gap:8px;margin-top:14px}
-.downloads a{
-  flex:1;padding:10px 8px;text-align:center;font-size:12px;font-weight:bold;
-  color:#aab6d0;text-decoration:none;border:1px solid #293653;border-radius:10px;background:#0b1427
-}
-.WARN{color:#ffd166}
-.ERROR{color:#ff7b7b}
+.INFO{color:var(--muted)}
+.OK{color:var(--ok)}
+.WARN{color:var(--warn)}
+.ERROR{color:var(--err)}
+.group{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 14px;margin-bottom:14px}
+.item{display:flex;align-items:center;gap:12px;padding:14px 0;color:var(--text);text-decoration:none}
+.item+.item{border-top:1px solid var(--line)}
+.ico{width:38px;height:38px;border-radius:10px;background:var(--work-bg);color:var(--accent);display:grid;place-items:center;flex:none}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block;font-weight:500;font-size:14px}
+.item .t span{font-size:12px;color:var(--muted)}
+.item .go{color:var(--muted)}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;margin:14px 0;background:var(--track);border-radius:12px}
+.seg button{height:36px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:13px}
+.seg button.on{background:var(--card);color:var(--text);font-weight:600}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+nav button{height:60px;border:0;background:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px}
+nav button.on{color:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
 
-<div class="card">
-  <h2>Qyro Registration</h2>
-  <p>Unofficial personal tool. Paste your wallets (one per line) and tap Start. X usernames are picked automatically.</p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 6h10M20 6h0M4 12h4M14 12h6M4 18h12M20 18h0"/><circle cx="17" cy="6" r="2"/><circle cx="11" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4"/><path d="M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1"/></symbol>
+</svg>
 
-  <form id="form">
-    <label for="wallets">Wallet Addresses (one per line)</label>
-    <textarea id="wallets" rows="7" placeholder="0x...&#10;0x..." required></textarea>
-    <div id="count">Wallets: 0</div>
-    <div id="pool"></div>
-    <div class="downloads">
-      <a href="/download/used-usernames" download="used_usernames.txt">Download used X usernames</a>
-      <a href="/download/used-wallets" download="used_wallets.txt">Download used wallets</a>
+<div class="app">
+  <div class="top">
+    <div class="brand">
+      <div class="mark">Q</div>
+      <div><b>Qyro tool</b><span>Unofficial local tool</span></div>
+    </div>
+    <span id="chip" class="chip">Ready</span>
+  </div>
+
+  <section class="tab" id="tab-home">
+    <div class="card">
+      <div class="between end">
+        <div><div class="label">Batch progress</div><div class="big" id="pct">0%</div></div>
+        <div class="label" id="of">0 of 0 wallets</div>
+      </div>
+      <div class="track"><div class="fill" id="bar"></div></div>
+      <div class="between small"><span>Usernames left</span><b id="left">-</b></div>
     </div>
 
-    <button id="submit" type="submit">Start</button>
-    <button id="stop" type="button">Stop after current wallet</button>
-  </form>
+    <div class="tiles">
+      <div class="tile"><div class="label"><i style="background:var(--dot-ok)"></i>Verified</div><b id="okc">0</b></div>
+      <div class="tile"><div class="label"><i style="background:var(--dot-warn)"></i>Not verified</div><b id="badc">0</b></div>
+    </div>
 
-  <div id="batch"></div>
+    <form id="form" class="card">
+      <div class="between"><label class="head" for="wallets">Wallet addresses</label><span class="small">one per line</span></div>
+      <textarea id="wallets" rows="7" placeholder="0x...&#10;0x..." required></textarea>
+      <div id="count">Wallets: 0</div>
+      <div id="pool"></div>
+      <div class="actions">
+        <button id="submit" class="primary" type="submit">Start</button>
+        <button id="stop" type="button">Stop</button>
+      </div>
+    </form>
+  </section>
 
-  <div id="status" role="status"></div>
-  <div id="result"></div>
+  <section class="tab" id="tab-activity" hidden>
+    <div class="h">Results</div>
+    <div class="card list">
+      <div id="empty" class="empty">No results yet. Start a batch from Home.</div>
+      <div id="rows"></div>
+    </div>
+    <div id="batch"></div>
+    <div id="status" role="status"></div>
+    <div id="result"></div>
+    <div class="between">
+      <div class="h">Logs</div>
+      <div class="tools">
+        <button id="copy" class="icon" type="button" aria-label="Copy logs"><svg class="i"><use href="#i-copy"/></svg></button>
+        <button id="clear" class="icon" type="button" aria-label="Clear logs"><svg class="i"><use href="#i-trash"/></svg></button>
+      </div>
+    </div>
+    <div id="logs"></div>
+  </section>
 
-  <div class="log-head">
-    <strong>Logs</strong>
-    <button id="copy" type="button">Copy</button>
-    <button id="clear" type="button">Clear</button>
-  </div>
-  <div id="logs"></div>
+  <section class="tab" id="tab-settings" hidden>
+    <div class="h">Appearance</div>
+    <div class="seg" id="seg" style="margin-top:0">
+      <button type="button" data-mode="auto">Auto</button>
+      <button type="button" data-mode="light">Light</button>
+      <button type="button" data-mode="dark">Dark</button>
+    </div>
+    <div class="h">Downloads</div>
+    <div class="group">
+      <a class="item" href="/download/used-usernames" download="used_usernames.txt">
+        <div class="ico"><svg class="i"><use href="#i-user"/></svg></div>
+        <div class="t"><b>Used X usernames</b><span>used_usernames.txt</span></div>
+        <svg class="i go"><use href="#i-down"/></svg>
+      </a>
+      <a class="item" href="/download/used-wallets" download="used_wallets.txt">
+        <div class="ico"><svg class="i"><use href="#i-wallet"/></svg></div>
+        <div class="t"><b>Used wallets</b><span>used_wallets.txt</span></div>
+        <svg class="i go"><use href="#i-down"/></svg>
+      </a>
+    </div>
+  </section>
 </div>
+
+<nav><div>
+  <button class="on" type="button" data-tab="home"><svg class="i"><use href="#i-home"/></svg>Home</button>
+  <button type="button" data-tab="activity"><svg class="i"><use href="#i-list"/></svg>Activity</button>
+  <button type="button" data-tab="settings"><svg class="i"><use href="#i-set"/></svg>Settings</button>
+</div></nav>
 
 <script>
 const form = document.getElementById("form");
@@ -233,6 +349,87 @@ const button = document.getElementById("submit");
 const result = document.getElementById("result");
 const logs = document.getElementById("logs");
 const statusBox = document.getElementById("status");
+
+// ---- UI layer: tabs, theme, progress and result rows ----
+const chip = document.getElementById("chip");
+const rowsBox = document.getElementById("rows");
+const ui = { total: 0, done: 0, ok: 0, bad: 0, rows: {} };
+const BADGE = { VERIFIED: "ok", UNCONFIRMED: "warn", "NOT REGISTERED": "err", "RATE LIMITED": "warn", WORKING: "work" };
+
+function setChip(text, kind) { chip.textContent = text; chip.className = "chip" + (kind ? " " + kind : ""); }
+
+function renderProgress() {
+  const pct = ui.total ? Math.round(ui.done / ui.total * 100) : 0;
+  document.getElementById("pct").textContent = pct + "%";
+  document.getElementById("bar").style.width = pct + "%";
+  document.getElementById("of").textContent = ui.done + " of " + ui.total + " wallets";
+  document.getElementById("okc").textContent = ui.ok;
+  document.getElementById("badc").textContent = ui.bad;
+}
+
+function uiBegin(total) {
+  ui.total = total; ui.done = 0; ui.ok = 0; ui.bad = 0; ui.rows = {};
+  rowsBox.textContent = "";
+  document.getElementById("empty").classList.add("gone");
+  setChip("Running", "work");
+  renderProgress();
+}
+
+function setBadge(el, status) {
+  el.textContent = status === "WORKING" ? "Working" : status === "VERIFIED" ? "Verified" : status === "UNCONFIRMED" ? "Unconfirmed" :
+    status === "NOT REGISTERED" ? "Not registered" : status === "RATE LIMITED" ? "Rate limited" : status;
+  el.className = "badge " + (BADGE[status] || "");
+}
+
+function uiStart(idx, wallet, username) {
+  const row = document.createElement("div");
+  row.className = "row";
+  const main = document.createElement("div");
+  main.className = "row-main";
+  const w = document.createElement("div");
+  w.className = "mono";
+  w.textContent = wallet.slice(0, 8) + "..." + wallet.slice(-6);
+  const u = document.createElement("div");
+  u.className = "sub";
+  u.textContent = "@" + username;
+  main.append(w, u);
+  const badge = document.createElement("span");
+  setBadge(badge, "WORKING");
+  row.append(main, badge);
+  rowsBox.prepend(row);
+  ui.rows[idx] = badge;
+}
+
+function uiDone(idx, status) {
+  if (ui.rows[idx]) setBadge(ui.rows[idx], status);
+  ui.done++;
+  if (status === "VERIFIED") ui.ok++; else ui.bad++;
+  renderProgress();
+}
+
+function uiEnd(stopped) {
+  if (stopped) setChip("Stopped", "warn"); else setChip("Done", "");
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => { t.hidden = t.id !== "tab-" + name; });
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+function applyTheme(mode) {
+  const root = document.documentElement;
+  if (mode === "light" || mode === "dark") root.setAttribute("data-theme", mode); else root.removeAttribute("data-theme");
+  document.querySelectorAll("#seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+}
+document.querySelectorAll("#seg button").forEach((b) => b.addEventListener("click", () => {
+  applyTheme(b.dataset.mode);
+  try { localStorage.setItem("qyro-theme", b.dataset.mode); } catch {}
+}));
+let savedTheme = "auto";
+try { savedTheme = localStorage.getItem("qyro-theme") || "auto"; } catch {}
+applyTheme(savedTheme);
 
 function show(message) {
   result.style.display = "block";
@@ -324,8 +521,9 @@ async function refreshUsername() {
   const pool = document.getElementById("pool");
   try {
     const info = await (await fetch("/api/username")).json();
+    document.getElementById("left").textContent = Number(info.remaining || 0).toLocaleString();
     pool.textContent = info.next
-      ? "Unused usernames left: " + info.remaining
+      ? ""
       : "No unused usernames left. Add more lines to 'X user name.txt' and restart.";
     return info.next || "";
   } catch (error) {
@@ -600,6 +798,7 @@ form.addEventListener("submit", async (e) => {
   stopRequested = false;
   stopButton.disabled = false;
   stopButton.style.display = "block";
+  uiBegin(todo.length);
   const tally = {};
   let count = 0, finished = 0, failStreak = 0, halt = false, why = "";
   const pending = [];
@@ -608,6 +807,7 @@ form.addEventListener("submit", async (e) => {
   const finish = (idx, wallet, username, status) => {
     finished++;
     tally[status] = (tally[status] || 0) + 1;
+    uiDone(idx, status);
     addBatchLine(idx + ". " + wallet.slice(0, 8) + "..." + wallet.slice(-6) + " @" + username + " -> " + status);
     failStreak = status === "VERIFIED" ? 0 : failStreak + 1;
     if (failStreak >= 3 && !halt) {
@@ -627,6 +827,7 @@ form.addEventListener("submit", async (e) => {
       const idx = count, tag = "[" + idx + "/" + todo.length + "]";
       button.textContent = "Registering " + count + "/" + todo.length + " (done " + finished + ")...";
       log("INFO", tag + " Wallet", { wallet, username });
+      uiStart(idx, wallet, username);
       let ctx;
       try {
         ctx = await register(wallet, username, tag);
@@ -657,6 +858,7 @@ form.addEventListener("submit", async (e) => {
     button.disabled = false;
     button.textContent = "Start";
     stopButton.style.display = "none";
+    uiEnd(!!why);
     const parts = Object.entries(tally).map(([k, v]) => v + " " + k);
     addBatchLine("Finished: " + (parts.join(", ") || "nothing submitted") + ". " + why);
     log("INFO", "Batch finished", { tally, why });
