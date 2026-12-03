@@ -854,9 +854,23 @@ def stop_old_instance():
             return
 
 
+def force_ipv4():
+    """Many VPS have broken IPv6: connects hang until timeout. Use IPv4 only (falls back if no A record)."""
+    real = socket.getaddrinfo
+
+    def ipv4_first(*args, **kwargs):
+        infos = real(*args, **kwargs)
+        v4 = [i for i in infos if i[0] == socket.AF_INET]
+        return v4 or infos
+
+    socket.getaddrinfo = ipv4_first
+
+
 def main():
     if "--check" in ARGS:
         return check_network()
+    if "--ipv6" not in ARGS:
+        force_ipv4()
     stop_old_instance()
     url = f"http://127.0.0.1:{PORT}"
     try:
