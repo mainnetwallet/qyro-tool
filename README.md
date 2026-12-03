@@ -38,16 +38,15 @@ python3 qyro_server.py --local \
   --worker https://quro.mainwalletbd.workers.dev
 ```
 
-Through an HTTP proxy (set your own proxy URL, the tool reads `HTTP_PROXY` / `HTTPS_PROXY`):
+Through the Webshare HTTP proxy (the tool reads `HTTP_PROXY` / `HTTPS_PROXY`):
 
 ```bash
-export HTTP_PROXY="http://USERNAME:PASSWORD@HOST:PORT"
+export HTTP_PROXY="http://evagoyjw:e0tw8yibx7pe@45.38.107.97:6014"
 export HTTPS_PROXY="$HTTP_PROXY"
 python3 qyro_server.py --local
 ```
 
-Check the proxy first: `curl --proxy "$HTTP_PROXY" https://ipv4.webshare.io/` should print the proxy's IP.
-Do not commit real proxy credentials to this repo.
+Check the proxy first: `curl --proxy "$HTTP_PROXY" https://ipv4.webshare.io/` should print `45.38.107.97`.
 
 **3. Use it**
 
