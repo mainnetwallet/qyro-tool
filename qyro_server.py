@@ -277,6 +277,17 @@ log("INFO", "Page loaded", {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// crypto.randomUUID only exists on https or localhost, so over http://VPS_IP it is missing.
+// crypto.getRandomValues works everywhere, so build a standard v4 UUID from it.
+function uuid4() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+}
+
 // Returns the next unused username from X user name.txt (or "" when none are left).
 async function refreshUsername() {
   const pool = document.getElementById("pool");
@@ -410,7 +421,7 @@ function saveReceipt(wallet, receipt) {
 
 async function run(wallet, username) {
   const saved = loadReceipt(wallet);
-  const receipt = saved || crypto.randomUUID();
+  const receipt = saved || uuid4();
   const done = (status, reason) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return status; };
   log("INFO", (saved ? "Reusing saved Receipt ID: " : "Receipt ID generated: ") + receipt);
   show("Receipt ID: " + receipt + "\nWorking...");
@@ -458,7 +469,7 @@ async function run(wallet, username) {
   }
   if (verdict === "empty" && registration.kind === "result") {
     // Confirm what "no record" looks like, using a random ID that cannot exist.
-    const control = await call("Control (random ID)", "/api/receipt", { receiptId: crypto.randomUUID() });
+    const control = await call("Control (random ID)", "/api/receipt", { receiptId: uuid4() });
     if (control.kind === "result" && control.result === lookup.result) {
       return done("NOT REGISTERED", "The server has no record for this receipt.");
     }
@@ -487,11 +498,6 @@ form.addEventListener("submit", async (e) => {
   if (location.protocol === "file:") {
     log("ERROR", "Opened as a file. Run qyro_server.py and open http://127.0.0.1:8787");
     show("Run qyro_server.py, then open http://127.0.0.1:8787");
-    return;
-  }
-  if (!crypto.randomUUID) {
-    log("ERROR", "crypto.randomUUID not available");
-    show("UUID generation is not supported in this browser. Open this page in a secure context.");
     return;
   }
 
