@@ -39,27 +39,35 @@ Install and start (once):
     sudo apt update && sudo apt install -y git python3
     git clone https://github.com/mainnetwallet/qyro-tool.git
     cd qyro-tool
-    python3 qyro_server.py
+    python3 qyro_server.py --public
 
-The server listens only on 127.0.0.1 and has no password, so do **not** open its port to the
-internet. Use an SSH tunnel from your own phone or PC instead. Run this on your own device and keep
-the window open:
+`--public` makes the page reachable from outside. It prints a **password** and saves it in
+`qyro_password.txt` (edit that file, or set `QYRO_PASSWORD=...`, to use your own). Then open
+**http://VPS_IP:8787** in any browser, type any user name and that password.
+
+If the page does not load, open the port in the firewall. On the VPS:
+
+    sudo ufw allow 8787/tcp
+
+and also in your VPS provider's panel (security group / firewall) if it has one. Safer: allow only
+your own IP, `sudo ufw allow from YOUR_IP to any port 8787 proto tcp`. Another port:
+`python3 qyro_server.py 8788 --public`.
+
+The connection is plain http, so the password is not encrypted on the way. Use a long password and,
+if you can, allow only your own IP. Safest option: skip `--public` and use an SSH tunnel instead
+(run on your own device, keep it open, then browse http://127.0.0.1:8787):
 
     ssh -L 8787:127.0.0.1:8787 youruser@VPS_IP
 
-Then open **http://127.0.0.1:8787** in the browser of your own device. (Windows PowerShell has `ssh`
-built in; in Termux run `pkg install openssh` first.) If port 8787 is busy on your device, use
-`-L 8788:127.0.0.1:8787` and open http://127.0.0.1:8788 instead.
-
-**Important:** the wallet loop runs in the browser page, not on the VPS. Keep the browser tab and
-the SSH tunnel open until the batch finishes. If you close them, the run stops; wallets already
-done stay recorded in `used_wallets.txt` and are skipped next time.
+**Important:** the wallet loop runs in the browser page, not on the VPS. Keep the browser tab open
+until the batch finishes. If you close it, the run stops; wallets already done stay recorded in
+`used_wallets.txt` and are skipped next time.
 
 Keep the server alive after you log out. Option A, tmux:
 
     sudo apt install -y tmux
     tmux new -s qyro
-    python3 qyro_server.py
+    python3 qyro_server.py --public
     # detach: press Ctrl+B, then D.   Come back later: tmux attach -t qyro
 
 Option B, systemd (starts again after a reboot or crash). Run this inside the `qyro-tool` folder
@@ -73,7 +81,7 @@ as your normal user:
     [Service]
     User=$USER
     WorkingDirectory=$PWD
-    ExecStart=/usr/bin/python3 qyro_server.py
+    ExecStart=/usr/bin/python3 qyro_server.py --public
     Restart=on-failure
 
     [Install]
@@ -82,12 +90,12 @@ as your normal user:
     sudo systemctl daemon-reload
     sudo systemctl enable --now qyro
 
-Check it with `systemctl status qyro`, see logs with `journalctl -u qyro -f`.
+Check it with `systemctl status qyro`, see logs (and the password) with `journalctl -u qyro -f`.
 
-Update later: `cd qyro-tool && git pull`, then run `python3 qyro_server.py` again (it stops the old
-copy by itself), or `sudo systemctl restart qyro` if you use systemd. Note: running it by hand while
-the systemd service is active replaces the service's copy, and systemd does not start it again
-because it exited cleanly. Use `sudo systemctl restart qyro` to keep it under systemd.
+Update later: `cd qyro-tool && git pull`, then run `python3 qyro_server.py --public` again (it stops
+the old copy by itself), or `sudo systemctl restart qyro` if you use systemd. Note: running it by
+hand while the systemd service is active replaces the service's copy, and systemd does not start it
+again because it exited cleanly. Use `sudo systemctl restart qyro` to keep it under systemd.
 
 ### Without git (single file)
 

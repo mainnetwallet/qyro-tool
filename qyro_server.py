@@ -5,9 +5,12 @@ Serves the registration page (embedded below) on 127.0.0.1 and forwards exactly 
 qyrolabs.space. The site rejects requests that lack its own Origin header, which
 a browser page cannot set, so this process sets Origin and Referer.
 """
+import base64
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -19,7 +22,11 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 8787
+ARGS = sys.argv[1:]
+PORT = next((int(a) for a in ARGS if a.isdigit()), 8787)
+# --public: listen on every address so the page opens at http://VPS_IP:PORT. A password is then required.
+PUBLIC = "--public" in ARGS
+HOST = "0.0.0.0" if PUBLIC else "127.0.0.1"
 UPSTREAM = "https://qyrolabs.space"
 SITE = "https://qyrolabs.space"
 REGISTER_FN = "47ce1ab0de6bb548a0389b52ddf4f8f1745f0c9aa1d2861218248eb44ba77321"
@@ -56,6 +63,7 @@ def pool_state():
     return (unused[0] if unused else None), len(unused)
 
 
+PASSWORD_FILE = os.path.join(BASE_DIR, "qyro_password.txt")
 WALLET_FILE = os.path.join(BASE_DIR, "used_wallets.txt")
 WALLET_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 
@@ -97,6 +105,33 @@ def release(wallet, name):
                                   (USED_FILE, read_names(USED_FILE), name)):
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("".join(i + "\n" for i in items if i != drop))
+
+
+def load_password(create):
+    """Password for --public mode: QYRO_PASSWORD, else qyro_password.txt (created when missing)."""
+    env = os.environ.get("QYRO_PASSWORD", "").strip()
+    if env:
+        return env
+    try:
+        with open(PASSWORD_FILE, encoding="utf-8") as handle:
+            text = handle.read().strip()
+        if text:
+            return text
+    except FileNotFoundError:
+        pass
+    if not create:
+        return ""
+    text = secrets.token_urlsafe(12)
+    with open(PASSWORD_FILE, "w", encoding="utf-8") as handle:
+        handle.write(text + "\n")
+    try:
+        os.chmod(PASSWORD_FILE, 0o600)
+    except OSError:
+        pass
+    return text
+
+
+PASSWORD = load_password(create=PUBLIC)
 
 
 def not_delivered(error):
@@ -601,21 +636,43 @@ def clean_input(path, data):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, status, body, content_type="application/json"):
+    def reply(self, status, body, content_type="application/json", headers=None):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(raw)
 
     def local_host(self):
-        port = self.server.server_address[1]
         host = self.headers.get("Host", "")
+        if PUBLIC:  # reached by IP or domain; the password protects it
+            return host or None
+        port = self.server.server_address[1]
         return host if host in (f"127.0.0.1:{port}", f"localhost:{port}") else None
 
+    def authorized(self):
+        if not PUBLIC:
+            return True
+        header = self.headers.get("Authorization", "")
+        if not header.startswith("Basic "):
+            return False
+        try:
+            given = base64.b64decode(header[6:]).decode("utf-8").partition(":")[2]
+        except ValueError:
+            return False
+        return hmac.compare_digest(given.encode(), PASSWORD.encode())
+
+    def deny(self):
+        self.reply(401, {"proxyError": "Password required"},
+                   headers={"WWW-Authenticate": 'Basic realm="Qyro tool"'})
+
     def do_GET(self):
+        if not self.authorized():
+            return self.deny()
         if not self.local_host():
             return self.reply(403, {"proxyError": "Forbidden host"})
         if self.path == "/favicon.ico":
@@ -632,6 +689,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, PAGE_HTML, "text/html; charset=utf-8")
 
     def do_POST(self):
+        if not self.authorized():
+            return self.deny()
         host = self.local_host()
         # Only this page may use the backend, not other websites open in the browser.
         if (not host or self.headers.get("Origin") != f"http://{host}"
@@ -696,6 +755,9 @@ def stop_old_instance():
     request = urllib.request.Request(
         base + "/api/shutdown", data=b"{}", method="POST",
         headers={"Content-Type": "application/json", "Origin": base})
+    if PASSWORD:  # an older copy started with --public asks for it
+        token = base64.b64encode(("qyro:" + PASSWORD).encode()).decode()
+        request.add_header("Authorization", "Basic " + token)
     try:
         # No proxies: this is a local call, and a VPS may have proxy variables set.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -718,11 +780,16 @@ def main():
     stop_old_instance()
     url = f"http://127.0.0.1:{PORT}"
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError as error:
         sys.exit(f"Port {PORT} is not available ({error}). Try: python qyro_server.py 8788")
-    print(f"Qyro tool running -> {url}")
-    print("Open that link in your phone browser. Press Ctrl+C to stop.")
+    if PUBLIC:
+        print(f"Qyro tool running on port {PORT} (public). Open http://YOUR_VPS_IP:{PORT}")
+        print(f"Login: any user name, password: {PASSWORD}   (saved in {PASSWORD_FILE})")
+        print("Open the port in the VPS firewall if the page does not load. Press Ctrl+C to stop.")
+    else:
+        print(f"Qyro tool running -> {url}")
+        print("Open that link in your phone browser. Press Ctrl+C to stop.")
     opener = shutil.which("termux-open-url")
     if opener:  # needs the Termux:API app; silently skipped otherwise
         try:
