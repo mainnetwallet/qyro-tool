@@ -26,6 +26,61 @@ Keep Termux open while using it. To update later: `cd qyro-tool && git pull`.
 
 If `python` is not found, use `py qyro_server.py`. To update later: `cd qyro-tool; git pull`.
 
+### Ubuntu VPS
+
+Install and start (once):
+
+    sudo apt update && sudo apt install -y git python3
+    git clone https://github.com/mainnetwallet/qyro-tool.git
+    cd qyro-tool
+    python3 qyro_server.py
+
+The server listens only on 127.0.0.1 and has no password, so do **not** open its port to the
+internet. Use an SSH tunnel from your own phone or PC instead. Run this on your own device and keep
+the window open:
+
+    ssh -L 8787:127.0.0.1:8787 youruser@VPS_IP
+
+Then open **http://127.0.0.1:8787** in the browser of your own device. (Windows PowerShell has `ssh`
+built in; in Termux run `pkg install openssh` first.) If port 8787 is busy on your device, use
+`-L 8788:127.0.0.1:8787` and open http://127.0.0.1:8788 instead.
+
+**Important:** the wallet loop runs in the browser page, not on the VPS. Keep the browser tab and
+the SSH tunnel open until the batch finishes. If you close them, the run stops; wallets already
+done stay recorded in `used_wallets.txt` and are skipped next time.
+
+Keep the server alive after you log out. Option A, tmux:
+
+    sudo apt install -y tmux
+    tmux new -s qyro
+    python3 qyro_server.py
+    # detach: press Ctrl+B, then D.   Come back later: tmux attach -t qyro
+
+Option B, systemd (starts again after a reboot or crash). Run this inside the `qyro-tool` folder
+as your normal user:
+
+    sudo tee /etc/systemd/system/qyro.service > /dev/null <<EOF
+    [Unit]
+    Description=Qyro tool
+    After=network-online.target
+
+    [Service]
+    User=$USER
+    WorkingDirectory=$PWD
+    ExecStart=/usr/bin/python3 qyro_server.py
+    Restart=on-failure
+
+    [Install]
+    WantedBy=multi-user.target
+    EOF
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now qyro
+
+Check it with `systemctl status qyro`, see logs with `journalctl -u qyro -f`.
+
+Update later: `cd qyro-tool && git pull`, then restart (`sudo systemctl restart qyro`, or stop and
+start it again in tmux).
+
 ### Without git (single file)
 
     curl -O https://raw.githubusercontent.com/mainnetwallet/qyro-tool/main/qyro_server.py
