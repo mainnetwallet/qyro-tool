@@ -10,6 +10,7 @@ Single file, Python 3 standard library only, no dependencies.
 - Automatic X username assignment from a list, each username used once.
 - Every registration is checked through a receipt lookup (`VERIFIED` / `NOT REGISTERED` / `UNCONFIRMED`).
 - Used wallets and usernames are tracked and never submitted twice.
+- Every call to the site shows the outgoing IP in the terminal and in the page.
 - Download or import used usernames and wallets from **Settings** in the page.
 - Stops automatically after 3 consecutive unverified wallets.
 
@@ -155,6 +156,21 @@ Cloudflare's. It does not change or bypass the site's limits, and the tool still
 python3 qyro_server.py --local --worker https://name.account.workers.dev
 python3 qyro_server.py --check --worker https://name.account.workers.dev   # test the Worker
 ```
+
+## Outgoing IP
+
+Each registration and receipt lookup shows the public IP it went out from, in the terminal, in the
+page logs and on the result row:
+
+```
+[2026-12-04 03:40:11] Registration 0x123456...abcdef @name | IP 203.0.113.7 (direct) | HTTP 200 | 412 ms
+```
+
+The IP comes from a "what is my IP" request (`www.cloudflare.com/cdn-cgi/trace`, then
+`api.ipify.org`) made alongside the call. With `--worker`, the Worker makes that request and
+reports its own outgoing IP; the address the site sees can differ, because Cloudflare picks it per
+connection. **If your Worker was deployed from an older `worker.js`, paste the new one and Deploy
+again, otherwise the IP shows as `unknown`.**
 
 ## Statuses
 

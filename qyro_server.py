@@ -7,6 +7,7 @@ a browser page cannot set, so this process sets Origin and Referer.
 """
 import base64
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -420,7 +421,7 @@ const statusBox = document.getElementById("status");
 // ---- UI layer: tabs, theme, progress and result rows ----
 const chip = document.getElementById("chip");
 const rowsBox = document.getElementById("rows");
-const ui = { total: 0, done: 0, ok: 0, bad: 0, rows: {} };
+const ui = { total: 0, done: 0, ok: 0, bad: 0, rows: {}, subs: {} };
 const BADGE = { VERIFIED: "ok", UNCONFIRMED: "warn", "NOT REGISTERED": "err", "RATE LIMITED": "warn", WORKING: "work" };
 
 function setChip(text, kind) { chip.textContent = text; chip.className = "chip" + (kind ? " " + kind : ""); }
@@ -435,7 +436,7 @@ function renderProgress() {
 }
 
 function uiBegin(total) {
-  ui.total = total; ui.done = 0; ui.ok = 0; ui.bad = 0; ui.rows = {};
+  ui.total = total; ui.done = 0; ui.ok = 0; ui.bad = 0; ui.rows = {}; ui.subs = {};
   rowsBox.textContent = "";
   document.getElementById("empty").classList.add("gone");
   setChip("Running", "work");
@@ -465,6 +466,13 @@ function uiStart(idx, wallet, username) {
   row.append(main, badge);
   rowsBox.prepend(row);
   ui.rows[idx] = badge;
+  ui.subs[idx] = u;
+}
+
+// Shows on the result row which IP the wallet's call went out from.
+function uiIp(tag, username, reply) {
+  const row = ui.subs[parseInt(tag.slice(1), 10)];
+  if (row && reply.ipText) row.textContent = "@" + username + " \u00b7 " + reply.ipText;
 }
 
 function uiDone(idx, status) {
@@ -654,6 +662,7 @@ async function call(label, route, data) {
   const start = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 40000);
+  let ipText = "";
   try {
     const response = await fetch(route, {
       method: "POST",
@@ -662,11 +671,13 @@ async function call(label, route, data) {
       signal: controller.signal
     });
     const wrapper = await response.json();
+    // Present whenever the server actually made (or tried) a call to the site.
+    if (wrapper.via) ipText = "IP " + (wrapper.ip || "unknown") + " (" + wrapper.via + ")";
     if (wrapper.proxyError) throw new Error(wrapper.proxyError);
 
     const status = wrapper.upstreamStatus;
     log("INFO", label + " response HTTP " + status + " in " +
-      Math.round(performance.now() - start) + " ms", wrapper.body || "(empty)");
+      Math.round(performance.now() - start) + " ms, " + ipText, wrapper.body || "(empty)");
 
     let parsed = JSON.parse(wrapper.body);
     if (parsed && parsed.t && typeof parsed.t === "object") parsed = parsed.t;
@@ -676,15 +687,15 @@ async function call(label, route, data) {
     if (value.error !== undefined && value.error !== null) {
       const message = value.error.errorMessage || value.error.message || JSON.stringify(value.error);
       log("WARN", label + " server error: " + message);
-      return { kind: "server-error", status, message };
+      return { kind: "server-error", status, message, ipText };
     }
     if (status !== 200) throw new Error("HTTP " + status);
     if (!("result" in value)) throw new Error("no result field in response");
     log("INFO", label + " decoded result", value.result === undefined ? "undefined" : value.result);
-    return { kind: "result", status, result: value.result };
+    return { kind: "result", status, result: value.result, ipText };
   } catch (error) {
-    log("ERROR", label + " unavailable: " + error.name + ": " + error.message);
-    return { kind: "unavailable", message: error.message };
+    log("ERROR", label + " unavailable: " + error.name + ": " + error.message + (ipText ? ", " + ipText : ""));
+    return { kind: "unavailable", message: error.message, ipText };
   } finally {
     clearTimeout(timer);
   }
@@ -729,6 +740,7 @@ async function register(wallet, username, tag) {
 
   if (saved) {
     const before = await call(tag + " Pre-check", "/api/receipt", { receiptId: receipt });
+    uiIp(tag, username, before);
     const found = judge(before, wallet, username);
     if (found === "match") {
       return end("VERIFIED", "Already registered with this wallet and username. Nothing was re-submitted.");
@@ -744,6 +756,7 @@ async function register(wallet, username, tag) {
   saveReceipt(wallet, receipt);
   const registration = await call(tag + " Registration", "/api/register",
     { address: wallet, xUsername: username, receiptId: receipt });
+  uiIp(tag, username, registration);
 
   if (registration.kind === "server-error" && /too many registrations/i.test(registration.message)) {
     // Nothing was stored and the server freed the wallet and username. Forget the receipt.
@@ -1012,6 +1025,53 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 OPENER = urllib.request.build_opener(NoRedirect)
 
+# "What is my IP" services, tried in order. Used to show which public IP the calls go out from.
+IP_SOURCES = ("https://www.cloudflare.com/cdn-cgi/trace", "https://api.ipify.org")
+
+
+def parse_ip(text):
+    """The address from a trace page (ip=...) or a bare-address reply, else None."""
+    found = re.search(r"^ip=(\S+)", text or "", re.M)
+    candidate = found.group(1) if found else (text or "").strip()
+    if "%" in candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
+def public_ip():
+    """This machine's outgoing public IP right now, or None."""
+    for url in IP_SOURCES:
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "qyro-local-tool"})
+            with OPENER.open(request, timeout=4) as response:
+                address = parse_ip(response.read(2000).decode("ascii", "replace"))
+            if address:
+                return address
+        except Exception:  # a failed IP lookup must never affect the real call
+            pass
+    return None
+
+
+def start_ip_lookup():
+    """Look the IP up alongside the real call. Returns a function that gives the result."""
+    found = []
+    worker = threading.Thread(target=lambda: found.append(public_ip()), daemon=True)
+    worker.start()
+
+    def result():
+        worker.join(5)
+        return found[0] if found else None
+
+    return result
+
+
+def log_call(label, address, via, outcome, started):
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {label} | IP {address or 'unknown'} ({via}) | "
+          f"{outcome} | {int((time.time() - started) * 1000)} ms", flush=True)
+
 
 def envelope(data):
     """Same seroval envelope the original tool sends."""
@@ -1172,6 +1232,14 @@ class Handler(BaseHTTPRequestHandler):
         )
         if WORKER_URL and WORKER_KEY:
             request.add_header("x-proxy-key", WORKER_KEY)
+        if function_id == REGISTER_FN:
+            label = f"Registration {data['address'][:8]}...{data['address'][-6:]} @{data['xUsername']}"
+        else:
+            label = f"Receipt lookup {data['receiptId'][:8]}"
+        # Through the Worker, the site is called from the Worker's IP, which the Worker reports back.
+        via = "worker" if WORKER_URL else "direct"
+        lookup_ip = None if WORKER_URL else start_ip_lookup()
+        started = time.time()
         try:
             try:
                 try:
@@ -1189,7 +1257,14 @@ class Handler(BaseHTTPRequestHandler):
                 limited = bool(claimed and re.search(r"too many registrations", body, re.I))
                 if limited:
                     release(*claimed)  # rejected, nothing stored: wallet and username stay free
+                if WORKER_URL:
+                    address = parse_ip(response.headers.get("x-egress-ip"))
+                else:
+                    address = lookup_ip()
+                log_call(label, address, via, f"HTTP {response.getcode()}", started)
                 self.reply(200, {
+                    "ip": address,
+                    "via": via,
                     "upstreamStatus": response.getcode(),
                     "body": body,
                     "released": limited,
@@ -1197,7 +1272,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:  # DNS, TLS, timeout, connection reset
             if claimed and not_delivered(error):
                 release(*claimed)  # never reached the server, so wallet and username are still free
-            self.reply(502, {"proxyError": f"{type(error).__name__}: {error}"})
+            address = lookup_ip() if lookup_ip else None
+            log_call(label, address, via, f"FAILED {type(error).__name__}: {error}", started)
+            self.reply(502, {"ip": address, "via": via, "proxyError": f"{type(error).__name__}: {error}"})
 
 
 def check_network():

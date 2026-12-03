@@ -10,6 +10,23 @@ const ALLOWED = new Set([
 const json = (data, status) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 
+const IP_SOURCES = ["https://www.cloudflare.com/cdn-cgi/trace", "https://api.ipify.org"];
+
+// The IP this Worker is calling out from, as a "what is my IP" service sees it. "" if unknown.
+async function egressIp() {
+  for (const url of IP_SOURCES) {
+    try {
+      const reply = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (!reply.ok) continue;
+      const text = (await reply.text()).slice(0, 2000);
+      const found = text.match(/^ip=(\S+)/m);
+      const ip = (found ? found[1] : text).trim();
+      if (/^[0-9a-fA-F:.]{3,45}$/.test(ip)) return ip;
+    } catch {}
+  }
+  return "";
+}
+
 // Constant-time string comparison.
 function sameKey(a, b) {
   const x = new TextEncoder().encode(a);
@@ -38,6 +55,7 @@ export default {
     if (body.length > 4000) return json({ proxyError: "Body too large" }, 413);
 
     // Fresh header set: nothing from the incoming request (such as your IP headers) is copied.
+    const ipLookup = egressIp();
     const upstream = await fetch(SITE + url.pathname, {
       method: "POST",
       redirect: "manual",
@@ -55,7 +73,10 @@ export default {
     const text = (await upstream.text()).slice(0, 100000);
     return new Response(text, {
       status: upstream.status,
-      headers: { "content-type": upstream.headers.get("content-type") || "application/json" },
+      headers: {
+        "content-type": upstream.headers.get("content-type") || "application/json",
+        "x-egress-ip": await ipLookup,
+      },
     });
   },
 };
