@@ -3,7 +3,7 @@
 ## Run
 
 The web page is built into `qyro_server.py`, and it needs only Python 3 (no extra packages).
-After starting it, open **http://127.0.0.1:8787** in a browser, enter wallet + X username and tap Register.
+After starting it, open **http://127.0.0.1:8787** in a browser, enter your wallet and tap Register (the X username is filled automatically).
 Stop with Ctrl+C. To use another port: `python qyro_server.py 8788`.
 
 ### Termux (Android)
@@ -32,6 +32,18 @@ If `python` is not found, use `py qyro_server.py`. To update later: `cd qyro-too
     python qyro_server.py
 
 On Windows PowerShell use `curl.exe -O ...` (plain `curl` is an alias for another command there).
+
+## X usernames (auto, one use each)
+
+Put your X usernames in `X user name.txt`, one per line (an `@` is ignored). The page fills the
+X Username field with the next unused one. When a registration is submitted, that username is
+written to `used_usernames.txt` and is never offered or registered again. If the request fails
+before it reaches the server (DNS error, connection refused), the username is released again.
+A timeout counts as used, because the server may have stored it.
+
+- Add more usernames: edit `X user name.txt` and restart the server.
+- Free a username again by hand: delete its line from `used_usernames.txt`.
+- `used_usernames.txt` is local only (git-ignored), so `git pull` will not touch it.
 
 ## Why a backend
 

@@ -6,10 +6,13 @@ qyrolabs.space. The site rejects requests that lack its own Origin header, which
 a browser page cannot set, so this process sets Origin and Referer.
 """
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.request
 import uuid
@@ -20,6 +23,60 @@ UPSTREAM = "https://qyrolabs.space"
 SITE = "https://qyrolabs.space"
 REGISTER_FN = "47ce1ab0de6bb548a0389b52ddf4f8f1745f0c9aa1d2861218248eb44ba77321"
 RECEIPT_FN = "017a8c071de4a0d86c526575b62c36117ab84d1f7f16df0b280aee4a97bbc3b2"
+
+# X usernames: one per line in "X user name.txt". Each one is used once. Used ones are
+# recorded in "used_usernames.txt" and never handed out or registered again.
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+POOL_FILE = os.path.join(BASE_DIR, "X user name.txt")
+USED_FILE = os.path.join(BASE_DIR, "used_usernames.txt")
+POOL_LOCK = threading.Lock()
+NAME_RE = re.compile(r"[A-Za-z0-9_]{1,15}")
+
+
+def read_names(path):
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return []
+    names, seen = [], set()
+    for line in lines:
+        name = line.strip().lstrip("@")
+        if NAME_RE.fullmatch(name) and name.lower() not in seen:
+            seen.add(name.lower())
+            names.append(name.lower())
+    return names
+
+
+def pool_state():
+    """(next unused username or None, number still unused). Caller holds POOL_LOCK."""
+    used = set(read_names(USED_FILE))
+    unused = [name for name in read_names(POOL_FILE) if name not in used]
+    return (unused[0] if unused else None), len(unused)
+
+
+def mark_used(name):
+    """False if it was already used. Caller holds POOL_LOCK."""
+    name = name.lower()
+    if name in set(read_names(USED_FILE)):
+        return False
+    with open(USED_FILE, "a", encoding="utf-8") as handle:
+        handle.write(name + "\n")
+    return True
+
+
+def release(name):
+    """Undo mark_used when the request provably never reached the server."""
+    name = name.lower()
+    with POOL_LOCK:
+        kept = [n for n in read_names(USED_FILE) if n != name]
+        with open(USED_FILE, "w", encoding="utf-8") as handle:
+            handle.write("".join(n + "\n" for n in kept))
+
+
+def not_delivered(error):
+    reason = getattr(error, "reason", error)
+    return isinstance(reason, (socket.gaierror, ConnectionRefusedError))
 PAGE_HTML = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -82,6 +139,7 @@ button:disabled{opacity:.5}
 }
 .INFO{color:#aab6d0}
 .OK{color:#6ee7a0}
+#pool{font-size:12px;opacity:.7;margin:4px 0 10px}
 .WARN{color:#ffd166}
 .ERROR{color:#ff7b7b}
 </style>
@@ -97,7 +155,8 @@ button:disabled{opacity:.5}
     <input id="wallet" placeholder="0x..." required>
 
     <label for="username">X Username</label>
-    <input id="username" placeholder="username" required>
+    <input id="username" placeholder="auto-filled from X user name.txt">
+    <div id="pool"></div>
 
     <button id="submit" type="submit">Register</button>
   </form>
@@ -176,6 +235,23 @@ log("INFO", "Page loaded", {
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Fills the field with the next unused username from X user name.txt.
+async function refreshUsername() {
+  const field = document.getElementById("username");
+  const pool = document.getElementById("pool");
+  try {
+    const info = await (await fetch("/api/username")).json();
+    field.value = info.next || "";
+    pool.textContent = info.next
+      ? "Unused usernames left: " + info.remaining
+      : "No unused usernames left. Add more lines to 'X user name.txt' and restart.";
+    log("INFO", "Next username: " + (info.next || "(none)") + ", remaining " + info.remaining);
+  } catch (error) {
+    pool.textContent = "Could not load the username list.";
+    log("WARN", "Username list unavailable: " + error.message);
+  }
+}
 
 function setStatus(status, reason) {
   statusBox.style.display = "block";
@@ -317,6 +393,10 @@ async function run(wallet, username) {
   const registration = await call("Registration", "/api/register",
     { address: wallet, xUsername: username, receiptId: receipt });
 
+  if (registration.kind === "unavailable" && /already used/i.test(registration.message)) {
+    return done("UNCONFIRMED", "This username was already used before, so it was not submitted again.");
+  }
+
   // Verify even if registration failed: the server may have stored it anyway.
   let lookup, verdict;
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -350,6 +430,7 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   statusBox.style.display = "none";
 
+  if (!document.getElementById("username").value.trim()) await refreshUsername();
   const wallet = document.getElementById("wallet").value.trim();
   // Same normalisation as the official page.
   const username = document.getElementById("username").value.trim()
@@ -370,7 +451,7 @@ form.addEventListener("submit", async (e) => {
   }
   if (!/^[a-z0-9_]{1,15}$/.test(username)) {
     log("ERROR", "X username validation failed");
-    show("Enter a valid X username (letters, numbers, _ ; max 15).");
+    show("No username available. Add unused usernames to 'X user name.txt' and restart.");
     return;
   }
   if (!crypto.randomUUID) {
@@ -389,8 +470,11 @@ form.addEventListener("submit", async (e) => {
   } finally {
     button.disabled = false;
     button.textContent = "Register";
+    await refreshUsername();
   }
 });
+
+refreshUsername();
 </script>
 
 </body>
@@ -452,6 +536,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"proxyError": "Forbidden host"})
         if self.path == "/favicon.ico":
             return self.reply(204, b"", "image/x-icon")
+        if self.path == "/api/username":
+            with POOL_LOCK:
+                name, remaining = pool_state()
+            return self.reply(200, {"next": name, "remaining": remaining})
         if self.path not in ("/", "/index.html"):
             return self.reply(404, {"proxyError": "Not found"})
         self.reply(200, PAGE_HTML, "text/html; charset=utf-8")
@@ -475,6 +563,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"proxyError": "Invalid input"})
 
         function_id, data = cleaned
+        claimed = None
+        if function_id == REGISTER_FN:
+            with POOL_LOCK:
+                if not mark_used(data["xUsername"]):
+                    return self.reply(409, {"proxyError": "Username already used"})
+            claimed = data["xUsername"]
         request = urllib.request.Request(
             f"{UPSTREAM}/_serverFn/{function_id}",
             data=json.dumps(envelope(data)).encode(),
@@ -499,6 +593,8 @@ class Handler(BaseHTTPRequestHandler):
                     "body": response.read(100_000).decode("utf-8", "replace"),
                 })
         except Exception as error:  # DNS, TLS, timeout, connection reset
+            if claimed and not_delivered(error):
+                release(claimed)  # never reached the server, so the username is still free
             self.reply(502, {"proxyError": f"{type(error).__name__}: {error}"})
 
 
