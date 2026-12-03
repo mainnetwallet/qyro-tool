@@ -3,7 +3,7 @@
 ## Run
 
 The web page is built into `qyro_server.py`, and it needs only Python 3 (no extra packages).
-After starting it, open **http://127.0.0.1:8787** in a browser, enter your wallet and tap Register (the X username is filled automatically).
+After starting it, open **http://127.0.0.1:8787** in a browser, paste your wallets (one per line) and tap Start. X usernames are picked automatically.
 Stop with Ctrl+C. To use another port: `python qyro_server.py 8788`.
 
 ### Termux (Android)
@@ -44,6 +44,21 @@ A timeout counts as used, because the server may have stored it.
 - Add more usernames: edit `X user name.txt` and restart the server.
 - Free a username again by hand: delete its line from `used_usernames.txt`.
 - `used_usernames.txt` is local only (git-ignored), so `git pull` will not touch it.
+
+## Many wallets at once (each wallet used once)
+
+Paste any number of wallet addresses into the box, one per line, and tap **Start**. The tool goes
+through them one at a time, giving each wallet the next unused X username. The progress list shows
+the result per wallet. **Stop after current wallet** halts the run, and it also stops by itself if
+3 wallets in a row are not VERIFIED (so a blocked site does not burn through your whole list).
+
+Every wallet that was submitted is written to `used_wallets.txt`. If the same address shows up in a
+later list, it is skipped. Invalid lines and duplicates in the box are skipped too. As with
+usernames, a request that never reached the server (DNS error, connection refused) releases the
+wallet and username again; a timeout counts as used.
+
+To redo a wallet by hand, delete its line from `used_wallets.txt` (and its username from
+`used_usernames.txt`). Both files are local only and git-ignored.
 
 ## Why a backend
 

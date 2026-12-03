@@ -55,23 +55,47 @@ def pool_state():
     return (unused[0] if unused else None), len(unused)
 
 
-def mark_used(name):
-    """False if it was already used. Caller holds POOL_LOCK."""
-    name = name.lower()
+WALLET_FILE = os.path.join(BASE_DIR, "used_wallets.txt")
+WALLET_RE = re.compile(r"0x[0-9a-fA-F]{40}")
+
+
+def read_wallets(path):
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return []
+    wallets, seen = [], set()
+    for line in lines:
+        wallet = line.strip().lower()
+        if WALLET_RE.fullmatch(wallet) and wallet not in seen:
+            seen.add(wallet)
+            wallets.append(wallet)
+    return wallets
+
+
+def claim(wallet, name):
+    """None if both are fresh (now recorded as used), else the reason. Caller holds POOL_LOCK."""
+    wallet, name = wallet.lower(), name.lower()
+    if wallet in set(read_wallets(WALLET_FILE)):
+        return "Wallet already used"
     if name in set(read_names(USED_FILE)):
-        return False
+        return "Username already used"
+    with open(WALLET_FILE, "a", encoding="utf-8") as handle:
+        handle.write(wallet + "\n")
     with open(USED_FILE, "a", encoding="utf-8") as handle:
         handle.write(name + "\n")
-    return True
+    return None
 
 
-def release(name):
-    """Undo mark_used when the request provably never reached the server."""
-    name = name.lower()
+def release(wallet, name):
+    """Undo claim when the request provably never reached the server."""
+    wallet, name = wallet.lower(), name.lower()
     with POOL_LOCK:
-        kept = [n for n in read_names(USED_FILE) if n != name]
-        with open(USED_FILE, "w", encoding="utf-8") as handle:
-            handle.write("".join(n + "\n" for n in kept))
+        for path, items, drop in ((WALLET_FILE, read_wallets(WALLET_FILE), wallet),
+                                  (USED_FILE, read_names(USED_FILE), name)):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("".join(i + "\n" for i in items if i != drop))
 
 
 def not_delivered(error):
@@ -98,12 +122,15 @@ body{
 h2{margin:0 0 8px}
 p{color:#aab6d0;font-size:14px;line-height:1.5}
 label{display:block;margin:18px 0 8px;font-size:14px}
-input{
+input,textarea{
   width:100%;padding:14px;border-radius:10px;
   border:1px solid #394967;background:#0b1427;
   color:white;font-size:15px;outline:none
 }
-input:focus{border-color:#829cff}
+input:focus,textarea:focus{border-color:#829cff}
+textarea{resize:vertical;font-family:monospace;font-size:13px;box-sizing:border-box}
+#batch{display:none;margin-top:16px;padding:14px;border-radius:10px;background:#0b1427;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.6;font-family:monospace}
+#stop{display:none;background:#ff7b7b}
 button{
   width:100%;padding:15px;margin-top:22px;
   border:0;border-radius:10px;background:#7895ff;
@@ -148,18 +175,18 @@ button:disabled{opacity:.5}
 
 <div class="card">
   <h2>Qyro Registration</h2>
-  <p>Unofficial personal tool. Enter your wallet and X username to register.</p>
+  <p>Unofficial personal tool. Paste your wallets (one per line) and tap Start. X usernames are picked automatically.</p>
 
   <form id="form">
-    <label for="wallet">Wallet Address</label>
-    <input id="wallet" placeholder="0x..." required>
-
-    <label for="username">X Username</label>
-    <input id="username" placeholder="auto-filled from X user name.txt">
+    <label for="wallets">Wallet Addresses (one per line)</label>
+    <textarea id="wallets" rows="7" placeholder="0x...&#10;0x..." required></textarea>
     <div id="pool"></div>
 
-    <button id="submit" type="submit">Register</button>
+    <button id="submit" type="submit">Start</button>
+    <button id="stop" type="button">Stop after current wallet</button>
   </form>
+
+  <div id="batch"></div>
 
   <div id="status" role="status"></div>
   <div id="result"></div>
@@ -236,20 +263,19 @@ log("INFO", "Page loaded", {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Fills the field with the next unused username from X user name.txt.
+// Returns the next unused username from X user name.txt (or "" when none are left).
 async function refreshUsername() {
-  const field = document.getElementById("username");
   const pool = document.getElementById("pool");
   try {
     const info = await (await fetch("/api/username")).json();
-    field.value = info.next || "";
     pool.textContent = info.next
       ? "Unused usernames left: " + info.remaining
       : "No unused usernames left. Add more lines to 'X user name.txt' and restart.";
-    log("INFO", "Next username: " + (info.next || "(none)") + ", remaining " + info.remaining);
+    return info.next || "";
   } catch (error) {
     pool.textContent = "Could not load the username list.";
     log("WARN", "Username list unavailable: " + error.message);
+    return "";
   }
 }
 
@@ -371,7 +397,7 @@ function saveReceipt(wallet, receipt) {
 async function run(wallet, username) {
   const saved = loadReceipt(wallet);
   const receipt = saved || crypto.randomUUID();
-  const done = (status, reason) => setStatus(status, reason + "\n\nReceipt ID: " + receipt);
+  const done = (status, reason) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return status; };
   log("INFO", (saved ? "Reusing saved Receipt ID: " : "Receipt ID generated: ") + receipt);
   show("Receipt ID: " + receipt + "\nWorking...");
 
@@ -394,7 +420,7 @@ async function run(wallet, username) {
     { address: wallet, xUsername: username, receiptId: receipt });
 
   if (registration.kind === "unavailable" && /already used/i.test(registration.message)) {
-    return done("UNCONFIRMED", "This username was already used before, so it was not submitted again.");
+    return done("UNCONFIRMED", registration.message + " before, so it was not submitted again.");
   }
 
   // Verify even if registration failed: the server may have stored it anyway.
@@ -426,32 +452,27 @@ async function run(wallet, username) {
   return done("UNCONFIRMED", "Could not verify. Do not assume you are registered.");
 }
 
+const stopButton = document.getElementById("stop");
+let stopRequested = false;
+stopButton.addEventListener("click", () => {
+  stopRequested = true;
+  stopButton.disabled = true;
+  log("WARN", "Stop requested. Finishing the current wallet first.");
+});
+
+function addBatchLine(text) {
+  const box = document.getElementById("batch");
+  box.style.display = "block";
+  box.textContent += (box.textContent ? "\n" : "") + text;
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   statusBox.style.display = "none";
 
-  if (!document.getElementById("username").value.trim()) await refreshUsername();
-  const wallet = document.getElementById("wallet").value.trim();
-  // Same normalisation as the official page.
-  const username = document.getElementById("username").value.trim()
-    .replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//i, "")
-    .replace(/^@/, "").replace(/\/+$/, "").toLowerCase();
-
-  log("INFO", "Submit clicked", { wallet, username });
-
   if (location.protocol === "file:") {
     log("ERROR", "Opened as a file. Run qyro_server.py and open http://127.0.0.1:8787");
     show("Run qyro_server.py, then open http://127.0.0.1:8787");
-    return;
-  }
-  if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
-    log("ERROR", "Wallet validation failed (length " + wallet.length + ", need 42)");
-    show("Invalid wallet address.");
-    return;
-  }
-  if (!/^[a-z0-9_]{1,15}$/.test(username)) {
-    log("ERROR", "X username validation failed");
-    show("No username available. Add unused usernames to 'X user name.txt' and restart.");
     return;
   }
   if (!crypto.randomUUID) {
@@ -460,16 +481,78 @@ form.addEventListener("submit", async (e) => {
     return;
   }
 
-  button.disabled = true;
-  button.textContent = "Registering...";
+  const wallets = [], seen = new Set();
+  for (const raw of document.getElementById("wallets").value.split(/[\s,;]+/)) {
+    const wallet = raw.trim();
+    if (!wallet) continue;
+    if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
+      log("WARN", "Skipped invalid wallet: " + wallet);
+      addBatchLine("Skipped invalid wallet: " + wallet);
+      continue;
+    }
+    if (seen.has(wallet.toLowerCase())) continue;
+    seen.add(wallet.toLowerCase());
+    wallets.push(wallet);
+  }
+  if (!wallets.length) {
+    show("No valid wallet addresses found. Paste one 0x... address per line.");
+    return;
+  }
+
+  let usedWallets;
   try {
-    await run(wallet, username);
+    usedWallets = new Set((await (await fetch("/api/wallets")).json()).done);
   } catch (error) {
-    log("ERROR", error.name + ": " + error.message);
-    setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
+    show("Could not load the used-wallet list. Is the server running?");
+    return;
+  }
+  const todo = wallets.filter((w) => !usedWallets.has(w.toLowerCase()));
+  const already = wallets.length - todo.length;
+  document.getElementById("batch").textContent = "";
+  if (already) addBatchLine("Skipped " + already + " wallet(s) already used earlier.");
+  if (!todo.length) {
+    show("Nothing to do: every wallet in the list was already used.");
+    return;
+  }
+
+  button.disabled = true;
+  stopRequested = false;
+  stopButton.disabled = false;
+  stopButton.style.display = "block";
+  const tally = {};
+  let count = 0, failStreak = 0, why = "";
+  try {
+    for (const wallet of todo) {
+      if (stopRequested) { why = "Stopped by you."; break; }
+      const username = await refreshUsername();
+      if (!username) { why = "No unused usernames left."; break; }
+      count++;
+      button.textContent = "Working " + count + "/" + todo.length + "...";
+      log("INFO", "Wallet " + count + "/" + todo.length, { wallet, username });
+      let status;
+      try {
+        status = await run(wallet, username);
+      } catch (error) {
+        log("ERROR", error.name + ": " + error.message);
+        setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
+        status = "UNCONFIRMED";
+      }
+      tally[status] = (tally[status] || 0) + 1;
+      addBatchLine(count + ". " + wallet.slice(0, 8) + "..." + wallet.slice(-6) + " @" + username + " -> " + status);
+      failStreak = status === "VERIFIED" ? 0 : failStreak + 1;
+      if (failStreak >= 3) {
+        why = "Stopped: 3 wallets in a row were not verified. Check the logs before continuing.";
+        break;
+      }
+      if (count < todo.length && !stopRequested) await sleep(2000);
+    }
   } finally {
     button.disabled = false;
-    button.textContent = "Register";
+    button.textContent = "Start";
+    stopButton.style.display = "none";
+    const parts = Object.entries(tally).map(([k, v]) => v + " " + k);
+    addBatchLine("Finished: " + (parts.join(", ") || "nothing submitted") + ". " + why);
+    log("INFO", "Batch finished", { tally, why });
     await refreshUsername();
   }
 });
@@ -536,6 +619,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"proxyError": "Forbidden host"})
         if self.path == "/favicon.ico":
             return self.reply(204, b"", "image/x-icon")
+        if self.path == "/api/wallets":
+            with POOL_LOCK:
+                return self.reply(200, {"done": read_wallets(WALLET_FILE)})
         if self.path == "/api/username":
             with POOL_LOCK:
                 name, remaining = pool_state()
@@ -566,9 +652,10 @@ class Handler(BaseHTTPRequestHandler):
         claimed = None
         if function_id == REGISTER_FN:
             with POOL_LOCK:
-                if not mark_used(data["xUsername"]):
-                    return self.reply(409, {"proxyError": "Username already used"})
-            claimed = data["xUsername"]
+                problem = claim(data["address"], data["xUsername"])
+            if problem:
+                return self.reply(409, {"proxyError": problem})
+            claimed = (data["address"], data["xUsername"])
         request = urllib.request.Request(
             f"{UPSTREAM}/_serverFn/{function_id}",
             data=json.dumps(envelope(data)).encode(),
@@ -594,7 +681,7 @@ class Handler(BaseHTTPRequestHandler):
                 })
         except Exception as error:  # DNS, TLS, timeout, connection reset
             if claimed and not_delivered(error):
-                release(claimed)  # never reached the server, so the username is still free
+                release(*claimed)  # never reached the server, so wallet and username are still free
             self.reply(502, {"proxyError": f"{type(error).__name__}: {error}"})
 
 
