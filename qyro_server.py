@@ -113,8 +113,11 @@ AUTH_ON = PUBLIC and bool(PASSWORD)
 
 
 def not_delivered(error):
-    reason = getattr(error, "reason", error)
-    return isinstance(reason, (socket.gaierror, ConnectionRefusedError))
+    """urllib raises URLError only while connecting or sending, never after a response started,
+    so the request did not complete. A timeout while waiting for the answer is a different error."""
+    return isinstance(error, urllib.error.URLError)
+
+
 PAGE_HTML = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -247,10 +250,27 @@ document.getElementById("clear").addEventListener("click", () => {
   logs.textContent = "";
 });
 
+// navigator.clipboard needs https or localhost; over http://VPS_IP use the old copy command.
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.appendChild(box);
+  box.focus();
+  box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  if (!ok) throw new Error("the browser blocked copying");
+}
+
 document.getElementById("copy").addEventListener("click", async () => {
   const text = Array.from(logs.children, el => el.textContent).join("\n");
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     log("OK", "Logs copied");
   } catch (error) {
     log("WARN", "Copy failed, select the text manually: " + error.message);
@@ -414,6 +434,10 @@ function loadReceipt(wallet) {
   catch { return null; }
 }
 
+function clearReceipt(wallet) {
+  try { localStorage.removeItem("qyro-receipt:" + wallet.toLowerCase()); } catch {}
+}
+
 function saveReceipt(wallet, receipt) {
   try { localStorage.setItem("qyro-receipt:" + wallet.toLowerCase(), receipt); }
   catch { log("WARN", "Could not save Receipt ID in this browser. Copy it from the logs."); }
@@ -446,6 +470,15 @@ async function run(wallet, username) {
 
   if (registration.kind === "unavailable" && /already used/i.test(registration.message)) {
     return done("UNCONFIRMED", registration.message + " before, so it was not submitted again.");
+  }
+
+  if (registration.kind === "unavailable" && /URLError/.test(registration.message)) {
+    // The VPS never reached qyrolabs.space, so nothing was sent. The server freed the wallet
+    // and username again; forget this receipt so a retry starts clean.
+    clearReceipt(wallet);
+    return done("UNCONFIRMED", "The server could not reach qyrolabs.space, so nothing was registered " +
+      "and this wallet and username are still unused.\n" + registration.message +
+      "\nOn the server run: python3 qyro_server.py --check");
   }
 
   // Verify even if registration failed: the server may have stored it anyway.
@@ -733,6 +766,41 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(502, {"proxyError": f"{type(error).__name__}: {error}"})
 
 
+def check_network():
+    """python3 qyro_server.py --check : can this machine reach qyrolabs.space?"""
+    host = SITE.split("//")[1]
+    print(f"Checking {host} from this machine...")
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError as error:
+        print(f"DNS lookup FAILED: {error}")
+        return
+    reached = False
+    for family, _, _, _, address in infos:
+        label = "IPv6" if family == socket.AF_INET6 else "IPv4"
+        started = time.time()
+        try:
+            socket.create_connection(address[:2], timeout=8).close()
+            reached = True
+            print(f"{label} {address[0]}: TCP connect OK ({int((time.time() - started) * 1000)} ms)")
+        except OSError as error:
+            print(f"{label} {address[0]}: connect FAILED ({error})")
+    if not reached:
+        print("RESULT: this machine cannot connect to the site at all (network, firewall or the site")
+        print("        blocks this IP). The tool cannot work from here. Try another server or network.")
+        return
+    try:
+        request = urllib.request.Request(SITE + "/", headers={"User-Agent": "qyro-check"})
+        with OPENER.open(request, timeout=15) as response:
+            print(f"HTTPS GET /: HTTP {response.getcode()}")
+    except urllib.error.HTTPError as error:
+        print(f"HTTPS GET /: HTTP {error.code} (the site answered, so it is reachable)")
+    except Exception as error:
+        print(f"HTTPS GET / FAILED: {type(error).__name__}: {error}")
+        return
+    print("RESULT: the site is reachable from this machine.")
+
+
 def stop_old_instance():
     """If an older copy of this tool is already running on PORT, stop it and wait for the port."""
     base = f"http://127.0.0.1:{PORT}"
@@ -768,6 +836,8 @@ def stop_old_instance():
 
 
 def main():
+    if "--check" in ARGS:
+        return check_network()
     stop_old_instance()
     url = f"http://127.0.0.1:{PORT}"
     try:

@@ -135,6 +135,25 @@ wallet and username again; a timeout counts as used.
 To redo a wallet by hand, delete its line from `used_wallets.txt` (and its username from
 `used_usernames.txt`). Both files are local only and git-ignored.
 
+## Troubleshooting
+
+**"URLError: timed out" / "could not reach qyrolabs.space":** the machine running the server cannot
+connect to the site. Test it on that machine:
+
+    python3 qyro_server.py --check
+
+It shows DNS, TCP and HTTPS results. If every connect fails, the network, a firewall or the site
+itself is blocking that machine (this happens with some VPS ranges); the tool cannot work from there,
+so use another server or run it on your phone or PC. In that case nothing was sent, so the wallet and
+username are released again automatically (only a timeout while waiting for the site's answer counts
+as used).
+
+**"Copy" button on http://VPS_IP:** works through a fallback; browsers only allow the modern
+clipboard API on https or localhost.
+
+**Free a wallet or username by hand:** delete its line from `used_wallets.txt` / `used_usernames.txt`
+(or delete the files to start fresh).
+
 ## Why a backend
 
 The server reportedly answers 403 without `Origin: https://qyrolabs.space`, which a browser
