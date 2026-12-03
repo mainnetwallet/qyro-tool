@@ -10,7 +10,7 @@ Single file, Python 3 standard library only, no dependencies.
 - Automatic X username assignment from a list, each username used once.
 - Every registration is checked through a receipt lookup (`VERIFIED` / `NOT REGISTERED` / `UNCONFIRMED`).
 - Used wallets and usernames are tracked and never submitted twice.
-- Download used usernames and wallets from the page.
+- Download or import used usernames and wallets from **Settings** in the page.
 - Stops automatically after 3 consecutive unverified wallets.
 
 ## Quick start
@@ -65,7 +65,7 @@ To redo an entry, delete its line from the matching `used_*.txt` file.
 `used_usernames.txt` and `used_wallets.txt` are the only record of finished work.
 They survive `git pull`, but not `rm` or deleting the folder.
 
-In the page, use **Download used X usernames** and **Download used wallets**. From a shell:
+In the page, open **Settings** and use **Download used X usernames** and **Download used wallets**. To restore a backup (or move to another machine), use **Import used X usernames** and **Import used wallets** and pick the `.txt` file: new lines are merged in, duplicates and invalid lines are skipped. From a shell:
 
 ```bash
 mkdir -p ~/qyro-backup/$(date +%F) && cp used_*.txt ~/qyro-backup/$(date +%F)/   # backup

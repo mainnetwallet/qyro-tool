@@ -83,6 +83,39 @@ def read_wallets(path):
     return wallets
 
 
+IMPORT_LIMIT = 4_000_000
+
+
+def import_items(kind, text):
+    """Merge lines from an uploaded file into the used list. Caller holds POOL_LOCK."""
+    if kind == "usernames":
+        path, reader, pattern = USED_FILE, read_names, NAME_RE
+        normalize = lambda token: token.lstrip("@").lower()
+    else:
+        path, reader, pattern = WALLET_FILE, read_wallets, WALLET_RE
+        normalize = lambda token: token.lower()
+    existing = reader(path)
+    known = set(existing)
+    added, already, invalid = [], 0, 0
+    for token in re.split(r"[\r\n,;]+", text.replace("\ufeff", "")):
+        token = token.strip()
+        if not token:
+            continue
+        item = normalize(token)
+        if not pattern.fullmatch(item):
+            invalid += 1
+        elif item in known:
+            already += 1
+        else:
+            known.add(item)
+            added.append(item)
+    if added:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("".join(i + "\n" for i in existing + added))
+    return {"added": len(added), "existing": already, "invalid": invalid,
+            "total": len(existing) + len(added)}
+
+
 def claim(wallet, name):
     """None if both are fresh (now recorded as used), else the reason. Caller holds POOL_LOCK."""
     wallet, name = wallet.lower(), name.lower()
@@ -237,6 +270,10 @@ textarea:focus{border-color:var(--accent)}
 .item .t b{display:block;font-weight:500;font-size:14px}
 .item .t span{font-size:12px;color:var(--muted)}
 .item .go{color:var(--muted)}
+#impmsg{font-size:12px;margin:-6px 4px 14px;min-height:18px;color:var(--muted)}
+#impmsg.ok{color:var(--ok)}
+#impmsg.err{color:var(--err)}
+.item{cursor:pointer}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;margin:14px 0;background:var(--track);border-radius:12px}
 .seg button{height:36px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:13px}
 .seg button.on{background:var(--card);color:var(--text);font-weight:600}
@@ -256,6 +293,7 @@ nav button.on{color:var(--accent);font-weight:600}
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V9M7 13l5-5 5 5M5 4h14"/></symbol>
   <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4"/><path d="M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1"/></symbol>
 </svg>
 
@@ -334,6 +372,22 @@ nav button.on{color:var(--accent);font-weight:600}
         <svg class="i go"><use href="#i-down"/></svg>
       </a>
     </div>
+    <div class="h">Import</div>
+    <div class="group">
+      <label class="item" for="imp-usernames">
+        <div class="ico"><svg class="i"><use href="#i-user"/></svg></div>
+        <div class="t"><b>Import used X usernames</b><span>Choose a .txt file</span></div>
+        <svg class="i go"><use href="#i-up"/></svg>
+      </label>
+      <label class="item" for="imp-wallets">
+        <div class="ico"><svg class="i"><use href="#i-wallet"/></svg></div>
+        <div class="t"><b>Import used wallets</b><span>Choose a .txt file</span></div>
+        <svg class="i go"><use href="#i-up"/></svg>
+      </label>
+    </div>
+    <input type="file" id="imp-usernames" accept=".txt,text/plain" hidden>
+    <input type="file" id="imp-wallets" accept=".txt,text/plain" hidden>
+    <div id="impmsg" role="status"></div>
   </section>
 </div>
 
@@ -895,6 +949,41 @@ function updateCount() {
 document.getElementById("wallets").addEventListener("input", updateCount);
 loadUsed().then(updateCount);
 
+// Import a .txt file into the used usernames or used wallets list (merged, duplicates skipped).
+async function importFile(kind, input) {
+  const msg = document.getElementById("impmsg");
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  const say = (text, cls) => { msg.textContent = text; msg.className = cls || ""; };
+  if (file.size > 1500000) { say("That file is too large. The limit is 1.5 MB.", "err"); return; }
+  say("Importing...");
+  try {
+    const text = await file.text();
+    const response = await fetch("/api/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, text })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.proxyError || "HTTP " + response.status);
+    let line = "Imported " + data.added + " new " + kind;
+    if (data.existing) line += ", " + data.existing + " already there";
+    if (data.invalid) line += ", " + data.invalid + " invalid";
+    line += ". Total: " + data.total + ".";
+    say(line, "ok");
+    log("OK", "Import " + kind + ": " + line);
+    await refreshUsername();
+    await loadUsed();
+    updateCount();
+  } catch (error) {
+    say("Import failed: " + error.message, "err");
+    log("ERROR", "Import " + kind + " failed: " + error.message);
+  }
+}
+document.getElementById("imp-usernames").addEventListener("change", (e) => importFile("usernames", e.target));
+document.getElementById("imp-wallets").addEventListener("change", (e) => importFile("wallets", e.target));
+
 refreshUsername();
 </script>
 
@@ -1022,6 +1111,19 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"stopping": "qyro"})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
+        if self.path == "/api/import":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= IMPORT_LIMIT:
+                    raise ValueError
+                payload = json.loads(self.rfile.read(length))
+                kind, text = payload.get("kind"), payload.get("text")
+                if kind not in ("usernames", "wallets") or not isinstance(text, str):
+                    raise ValueError
+            except (ValueError, AttributeError):
+                return self.reply(400, {"proxyError": "Invalid input"})
+            with POOL_LOCK:
+                return self.reply(200, import_items(kind, text))
         if self.path not in ("/api/register", "/api/receipt"):
             return self.reply(404, {"proxyError": "Not found"})
         try:
