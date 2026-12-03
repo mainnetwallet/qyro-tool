@@ -626,7 +626,7 @@ form.addEventListener("submit", async (e) => {
           return "UNCONFIRMED";
         }).then((status) => finish(idx, wallet, username, status)));
       }
-      if (count < todo.length && !stopRequested && !halt) await sleep(1000);
+      if (count < todo.length && !stopRequested && !halt) await sleep(200);
     }
     await Promise.all(pending);
   } finally {
