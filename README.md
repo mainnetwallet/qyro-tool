@@ -38,6 +38,17 @@ python3 qyro_server.py --local \
   --worker https://quro.mainwalletbd.workers.dev
 ```
 
+Through an HTTP proxy (set your own proxy URL, the tool reads `HTTP_PROXY` / `HTTPS_PROXY`):
+
+```bash
+export HTTP_PROXY="http://USERNAME:PASSWORD@HOST:PORT"
+export HTTPS_PROXY="$HTTP_PROXY"
+python3 qyro_server.py --local
+```
+
+Check the proxy first: `curl --proxy "$HTTP_PROXY" https://ipv4.webshare.io/` should print the proxy's IP.
+Do not commit real proxy credentials to this repo.
+
 **3. Use it**
 
 Open <http://127.0.0.1:8787>, paste wallets, press **Start**.
