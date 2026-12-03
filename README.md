@@ -6,6 +6,12 @@ The web page is built into `qyro_server.py`, and it needs only Python 3 (no extr
 After starting it, open **http://127.0.0.1:8787** in a browser, paste your wallets (one per line) and tap Start. X usernames are picked automatically.
 Stop with Ctrl+C. To use another port: `python qyro_server.py 8788`.
 
+**Restart = just run it again.** If an older copy of this tool is already running on the same port,
+`python qyro_server.py` first stops it, then starts a fresh one. Only a copy of this tool is stopped;
+if some other program uses the port, you get a "port not available" message instead. (A copy
+started before this feature existed cannot be stopped this way: stop it once with Ctrl+C or
+`pkill -f qyro_server.py`.)
+
 ### Termux (Android)
 
     pkg update && pkg install git python    # once
@@ -78,8 +84,10 @@ as your normal user:
 
 Check it with `systemctl status qyro`, see logs with `journalctl -u qyro -f`.
 
-Update later: `cd qyro-tool && git pull`, then restart (`sudo systemctl restart qyro`, or stop and
-start it again in tmux).
+Update later: `cd qyro-tool && git pull`, then run `python3 qyro_server.py` again (it stops the old
+copy by itself), or `sudo systemctl restart qyro` if you use systemd. Note: running it by hand while
+the systemd service is active replaces the service's copy, and systemd does not start it again
+because it exited cleanly. Use `sudo systemctl restart qyro` to keep it under systemd.
 
 ### Without git (single file)
 

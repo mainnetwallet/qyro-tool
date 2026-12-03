@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -636,6 +637,10 @@ class Handler(BaseHTTPRequestHandler):
         if (not host or self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403, {"proxyError": "Forbidden request"})
+        if self.path == "/api/shutdown":
+            self.reply(200, {"stopping": "qyro"})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if self.path not in ("/api/register", "/api/receipt"):
             return self.reply(404, {"proxyError": "Not found"})
         try:
@@ -685,7 +690,32 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(502, {"proxyError": f"{type(error).__name__}: {error}"})
 
 
+def stop_old_instance():
+    """If an older copy of this tool is already running on PORT, stop it and wait for the port."""
+    base = f"http://127.0.0.1:{PORT}"
+    request = urllib.request.Request(
+        base + "/api/shutdown", data=b"{}", method="POST",
+        headers={"Content-Type": "application/json", "Origin": base})
+    try:
+        # No proxies: this is a local call, and a VPS may have proxy variables set.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=3) as response:
+            if json.loads(response.read(1000)).get("stopping") != "qyro":
+                return
+    except (OSError, ValueError):
+        return  # nothing listening, or it is not this tool
+    print(f"An older copy is running on port {PORT}. Stopping it...")
+    for _ in range(40):
+        time.sleep(0.25)
+        try:
+            socket.create_connection(("127.0.0.1", PORT), timeout=0.5).close()
+        except OSError:
+            print("Old copy stopped.")
+            return
+
+
 def main():
+    stop_old_instance()
     url = f"http://127.0.0.1:{PORT}"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
@@ -703,6 +733,8 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        server.server_close()
 
 
 if __name__ == "__main__":
