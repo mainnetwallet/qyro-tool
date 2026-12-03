@@ -1,14 +1,37 @@
 # Qyro registration tool (unofficial)
 
-## Run (Termux)
+## Run
 
-Only one file is needed. The web page is built into `qyro_server.py`.
+The web page is built into `qyro_server.py`, and it needs only Python 3 (no extra packages).
+After starting it, open **http://127.0.0.1:8787** in a browser, enter wallet + X username and tap Register.
+Stop with Ctrl+C. To use another port: `python qyro_server.py 8788`.
 
-    pkg install python          # once
-    python qyro_server.py       # prints http://127.0.0.1:8787
+### Termux (Android)
 
-Open http://127.0.0.1:8787 in the phone browser, enter wallet + X username, tap Register.
-Keep Termux open while using it. Stop with Ctrl+C. Different port: `python qyro_server.py 8788`.
+    pkg update && pkg install git python    # once
+    git clone https://github.com/mainnetwallet/qyro-tool.git
+    cd qyro-tool
+    python qyro_server.py
+
+Keep Termux open while using it. To update later: `cd qyro-tool && git pull`.
+
+### PC (Windows PowerShell)
+
+    winget install Git.Git                   # once, if git is missing
+    winget install Python.Python.3.12        # once, if python is missing
+    # close and reopen PowerShell after installing, then:
+    git clone https://github.com/mainnetwallet/qyro-tool.git
+    cd qyro-tool
+    python qyro_server.py
+
+If `python` is not found, use `py qyro_server.py`. To update later: `cd qyro-tool; git pull`.
+
+### Without git (single file)
+
+    curl -O https://raw.githubusercontent.com/mainnetwallet/qyro-tool/main/qyro_server.py
+    python qyro_server.py
+
+On Windows PowerShell use `curl.exe -O ...` (plain `curl` is an alias for another command there).
 
 ## Why a backend
 
