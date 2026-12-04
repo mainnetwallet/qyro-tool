@@ -72,36 +72,50 @@ Some proxies re-sign HTTPS traffic (ScraperAPI proxy mode needs `curl -k`). For 
 
 **Windows (PowerShell)**
 
-PowerShell does not use `\` for line breaks and has no `python3`. Use `python` (or `py`) and keep each command on one line. Install Git and Python once, then reopen PowerShell:
+PowerShell does not use `\` for line breaks and has no `python3`. Use `python` and keep each command on one line. Install Python once, then close and reopen PowerShell:
 
 ```powershell
-winget install Git.Git Python.Python.3.12
+winget install Python.Python.3.12
 python --version
 ```
 
-Then, from the tool folder, pick one (replace the `YOUR_...` placeholders with your own proxy details):
+Go to the folder:
 
 ```powershell
 cd ~/qyro-tool
-
-# Direct connection
-python qyro_server.py --local
-
-# Direct, with --insecure
-python qyro_server.py --local --insecure
-
-# ScraperAPI rotating proxy (needs --insecure)
-python qyro_server.py --local --insecure --proxy "http://scraperapi:YOUR_API_KEY@proxy-server.scraperapi.com:8001"
-
-# Rayobyte rotating residential proxy
-python qyro_server.py --local --proxy "http://YOUR_USER:YOUR_PASS-country-US@us-east.gw.rayobyte.com:8000"
 ```
 
-To split a command over several lines, end each line with a backtick `` ` `` (no space after it):
+Run only **one** of 1 to 4 at a time.
+
+1. No proxy:
+
+```powershell
+python qyro_server.py --local
+```
+
+2. No proxy, with `--insecure`:
+
+```powershell
+python qyro_server.py --local --insecure
+```
+
+3. ScraperAPI proxy, with `--insecure`:
+
+```powershell
+python qyro_server.py --local --insecure --proxy "http://scraperapi:5bf1ca22ff2da8a18f9d25921ba7bd74@proxy-server.scraperapi.com:8001"
+```
+
+4. Rayobyte proxy:
+
+```powershell
+python qyro_server.py --local --proxy "http://j3i4tjjx10ki40p7:eff7a6wmO1F5pbh67dIEW7x8-country-US@us-east.gw.rayobyte.com:8000"
+```
+
+To split a command over several lines, put a backtick `` ` `` at the end of each line, with no space after it:
 
 ```powershell
 python qyro_server.py --local `
-  --proxy "http://YOUR_USER:YOUR_PASS-country-US@us-east.gw.rayobyte.com:8000"
+  --proxy "http://j3i4tjjx10ki40p7:eff7a6wmO1F5pbh67dIEW7x8-country-US@us-east.gw.rayobyte.com:8000"
 ```
 
 **3. Use it**
