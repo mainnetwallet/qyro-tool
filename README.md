@@ -48,6 +48,8 @@ python3 qyro_server.py --local \
 Check the proxy first: `curl --proxy "http://evagoyjw:e0tw8yibx7pe@45.38.107.97:6014" https://ipv4.webshare.io/`
 should print `45.38.107.97`. Without `--proxy`, the standard `HTTP_PROXY` / `HTTPS_PROXY` variables still work.
 
+Some proxies re-sign HTTPS traffic (ScraperAPI proxy mode needs `curl -k`). For those, add `--insecure` after `--proxy`. This turns off certificate checking for proxy calls, so use it only with a proxy you trust.
+
 **3. Use it**
 
 Open <http://127.0.0.1:8787>, paste wallets, press **Start**.

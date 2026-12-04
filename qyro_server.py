@@ -14,6 +14,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -1032,8 +1033,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 if PROXY_URL:
-    OPENER = urllib.request.build_opener(
-        urllib.request.ProxyHandler({"http": PROXY_URL, "https": PROXY_URL}), NoRedirect)
+    _proxy_handlers = [urllib.request.ProxyHandler({"http": PROXY_URL, "https": PROXY_URL}), NoRedirect]
+    if "--insecure" in ARGS:
+        # Only for proxies that re-sign HTTPS (for example ScraperAPI proxy mode needs curl -k).
+        # This turns OFF certificate checking for calls made through the proxy.
+        _ctx = ssl.create_default_context()
+        _ctx.check_hostname = False
+        _ctx.verify_mode = ssl.CERT_NONE
+        _proxy_handlers.append(urllib.request.HTTPSHandler(context=_ctx))
+    OPENER = urllib.request.build_opener(*_proxy_handlers)
 else:
     OPENER = urllib.request.build_opener(NoRedirect)
 
@@ -1388,6 +1396,8 @@ def main():
         print(f"Relay: ON. Registration and receipt calls go through {WORKER_URL}")
     elif PROXY_URL:
         print(f"Proxy: ON. Calls go through {PROXY_URL.split('@')[-1]}")
+        if "--insecure" in ARGS:
+            print("WARNING: --insecure is ON. HTTPS certificates are not checked for proxy calls.")
     else:
         print("Relay: OFF. Calls go directly from this machine to qyrolabs.space")
     if PUBLIC:
