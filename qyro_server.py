@@ -745,7 +745,7 @@ function saveReceipt(wallet, receipt) {
 }
 
 // Stage 1: register. Returns { final: status } when finished early, else a context for verify().
-async function register(wallet, username, tag) {
+async function register(wallet, username, tag, shouldAbort = () => false) {
   const saved = loadReceipt(wallet);
   const receipt = saved || uuid4();
   const end = (status, reason, extra = {}) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return { final: status, ...extra }; };
@@ -767,6 +767,9 @@ async function register(wallet, username, tag) {
     }
   }
 
+  if (shouldAbort()) {
+    return end("UNCONFIRMED", "Skipped: the batch was halted before this wallet was submitted. Nothing was sent.", { unusedUsername: true });
+  }
   saveReceipt(wallet, receipt);
   const registration = await call(tag + " Registration", "/api/register",
     { address: wallet, xUsername: username, receiptId: receipt });
@@ -790,7 +793,7 @@ async function register(wallet, username, tag) {
     clearReceipt(wallet);
     return end("UNCONFIRMED", "The server could not reach qyrolabs.space, so nothing was registered " +
       "and this wallet and username are still unused.\n" + registration.message +
-      "\nOn the server run: python3 qyro_server.py --check");
+      "\nOn the server run: python3 qyro_server.py --check", { unusedUsername: true });
   }
 
   return { receipt, registration, wallet, username, tag };
@@ -911,13 +914,14 @@ form.addEventListener("submit", async (e) => {
   stopButton.style.display = "block";
   uiBegin(todo.length);
   const PARALLEL = 5;
+  const MAX_IN_FLIGHT = PARALLEL * 3; // registrations running + verifications waiting
   const tally = {};
   let count = 0, finished = 0, failStreak = 0, halt = false, why = "";
-  let nextWallet = 0, verifyActive = 0, inFlightVerify = 0;
+  let nextWallet = 0, verifyActive = 0, inFlight = 0;
   const pending = [], slotWaiters = [], spaceWaiters = [];
 
   const wakeSpaceWaiters = () => {
-    while (spaceWaiters.length && (stopRequested || halt || inFlightVerify < PARALLEL * 2)) {
+    while (spaceWaiters.length && (stopRequested || halt || inFlight < MAX_IN_FLIGHT)) {
       spaceWaiters.shift()();
     }
   };
@@ -940,7 +944,6 @@ form.addEventListener("submit", async (e) => {
 
   // Stage 2 pool: up to 5 receipt lookups run in parallel while registration continues.
   const enqueueVerify = async (ctx, idx, wallet, username) => {
-    inFlightVerify++;
     try {
       while (verifyActive >= PARALLEL) {
         await new Promise((resolve) => slotWaiters.push(resolve));
@@ -958,7 +961,7 @@ form.addEventListener("submit", async (e) => {
         if (slotWaiters.length) slotWaiters.shift()();
       }
     } finally {
-      inFlightVerify--;
+      inFlight--;
       wakeSpaceWaiters();
     }
   };
@@ -966,7 +969,7 @@ form.addEventListener("submit", async (e) => {
   // Stage 1 pool: up to 5 registrations run in parallel.
   const registerWorker = async () => {
     while (!stopRequested && !halt) {
-      while (!stopRequested && !halt && inFlightVerify >= PARALLEL * 2) {
+      while (!stopRequested && !halt && inFlight >= MAX_IN_FLIGHT) {
         await new Promise((resolve) => spaceWaiters.push(resolve));
       }
       if (stopRequested || halt || nextWallet >= todo.length) break;
@@ -976,6 +979,7 @@ form.addEventListener("submit", async (e) => {
       }
       const wallet = todo[nextWallet++];
       const username = usernameQueue.shift();
+      inFlight++; // reserve a slot now so several workers cannot pass the cap check together
       remainingNames = Math.max(0, remainingNames - 1);
       document.getElementById("left").textContent = remainingNames.toLocaleString();
       const idx = ++count, tag = "[" + idx + "/" + todo.length + "]";
@@ -984,7 +988,7 @@ form.addEventListener("submit", async (e) => {
       uiStart(idx, wallet, username);
       let ctx;
       try {
-        ctx = await register(wallet, username, tag);
+        ctx = await register(wallet, username, tag, () => halt);
       } catch (error) {
         log("ERROR", tag + " " + error.name + ": " + error.message);
         setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
@@ -996,13 +1000,14 @@ form.addEventListener("submit", async (e) => {
         document.getElementById("left").textContent = remainingNames.toLocaleString();
       }
       if (ctx.final) {
+        inFlight--;
         finish(idx, wallet, username, ctx.final);
         if (ctx.rateLimited) {
           halt = true;
           why = "Stopped: the site answered 'Too many registrations'. Wait a few minutes and run again. " +
             "That wallet and its username are free again.";
-          wakeSpaceWaiters();
         }
+        wakeSpaceWaiters();
       } else {
         pending.push(enqueueVerify(ctx, idx, wallet, username));
       }
