@@ -436,7 +436,7 @@ const statusBox = document.getElementById("status");
 const chip = document.getElementById("chip");
 const rowsBox = document.getElementById("rows");
 const ui = { total: 0, done: 0, ok: 0, bad: 0, rows: {}, subs: {} };
-const BADGE = { VERIFIED: "ok", UNCONFIRMED: "warn", "NOT REGISTERED": "err", "RATE LIMITED": "warn", WORKING: "work" };
+const BADGE = { VERIFIED: "ok", UNCONFIRMED: "warn", "NOT REGISTERED": "err", "NOT ELIGIBLE": "err", "RATE LIMITED": "warn", WORKING: "work" };
 
 function setChip(text, kind) { chip.textContent = text; chip.className = "chip" + (kind ? " " + kind : ""); }
 
@@ -459,7 +459,8 @@ function uiBegin(total) {
 
 function setBadge(el, status) {
   el.textContent = status === "WORKING" ? "Working" : status === "VERIFIED" ? "Verified" : status === "UNCONFIRMED" ? "Unconfirmed" :
-    status === "NOT REGISTERED" ? "Not registered" : status === "RATE LIMITED" ? "Rate limited" : status;
+    status === "NOT REGISTERED" ? "Not registered" : status === "NOT ELIGIBLE" ? "Not eligible" :
+    status === "RATE LIMITED" ? "Rate limited" : status;
   el.className = "badge " + (BADGE[status] || "");
 }
 
@@ -624,7 +625,7 @@ async function refreshUsername() {
 
 function setStatus(status, reason) {
   statusBox.style.display = "block";
-  statusBox.className = status === "NOT REGISTERED" ? "NOTREG" : status === "RATE LIMITED" ? "UNCONFIRMED" : status;
+  statusBox.className = (status === "NOT REGISTERED" || status === "NOT ELIGIBLE") ? "NOTREG" : status === "RATE LIMITED" ? "UNCONFIRMED" : status;
   statusBox.textContent = status;
   show(reason);
   log(status === "VERIFIED" ? "OK" : (status === "UNCONFIRMED" || status === "RATE LIMITED") ? "WARN" : "ERROR",
@@ -786,6 +787,14 @@ async function register(wallet, username, tag, shouldAbort = () => false) {
     setStatus("RATE LIMITED", "The site says: " + registration.message +
       "\nNothing was registered; this wallet and username are free again. Wait a few minutes, then run again.");
     return { final: "RATE LIMITED", rateLimited: true };
+  }
+
+  if (registration.kind === "server-error" && /not eligible/i.test(registration.message)) {
+    // The rejection belongs to the wallet, not to the network, and nothing was stored under this
+    // receipt. Do not verify or retry. The server keeps the wallet in the used list, so later runs skip it.
+    clearReceipt(wallet);
+    return end("NOT ELIGIBLE", "The site says: " + registration.message +
+      "\nThis wallet was not checked again and will be skipped in later runs.");
   }
 
   if (registration.kind === "unavailable" && /already used/i.test(registration.message)) {
@@ -953,7 +962,7 @@ form.addEventListener("submit", async (e) => {
     tally[status] = (tally[status] || 0) + 1;
     uiDone(idx, status);
     addBatchLine(idx + ". " + wallet.slice(0, 8) + "..." + wallet.slice(-6) + " @" + username + " -> " + status);
-    failStreak = status === "VERIFIED" ? 0 : failStreak + 1;
+    failStreak = status === "VERIFIED" ? 0 : status === "NOT ELIGIBLE" ? failStreak : failStreak + 1;
     if (failStreak >= 3 && !halt) {
       halt = true;
       why = "Stopped: 3 wallets in a row were not verified. Check the logs before continuing.";
