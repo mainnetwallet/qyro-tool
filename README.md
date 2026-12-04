@@ -48,6 +48,18 @@ python3 qyro_server.py --local \
 Check the proxy first: `curl --proxy "http://evagoyjw:e0tw8yibx7pe@45.38.107.97:6014" https://ipv4.webshare.io/`
 should print `45.38.107.97`. Without `--proxy`, the standard `HTTP_PROXY` / `HTTPS_PROXY` variables still work.
 
+Through the ScraperAPI rotating proxy (new IP on every request, needs `--insecure`):
+
+```bash
+cd ~/qyro-tool
+git pull
+python3 qyro_server.py --local --insecure \
+  --proxy http://scraperapi:5bf1ca22ff2da8a18f9d25921ba7bd74@proxy-server.scraperapi.com:8001
+```
+
+Check it first: `curl -x "http://scraperapi:5bf1ca22ff2da8a18f9d25921ba7bd74@proxy-server.scraperapi.com:8001" -k https://httpbin.org/ip`
+should print a different IP each time.
+
 Some proxies re-sign HTTPS traffic (ScraperAPI proxy mode needs `curl -k`). For those, add `--insecure` after `--proxy`. This turns off certificate checking for proxy calls, so use it only with a proxy you trust.
 
 **3. Use it**
