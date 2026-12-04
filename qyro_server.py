@@ -670,6 +670,10 @@ function decode(node, refs = new Map()) {
   }
 }
 
+// A proxy that rejects the login (407) or cannot open a tunnel stops the whole batch.
+const PROXY_ERROR_RE = /Proxy Authentication Required|Tunnel connection failed|\b407\b/i;
+let proxyFailure = "";
+
 // kind: "result" (clean answer), "server-error", or "unavailable"
 async function call(label, route, data) {
   log("INFO", label + " request " + route, data);
@@ -709,6 +713,7 @@ async function call(label, route, data) {
     return { kind: "result", status, result: value.result, ipText };
   } catch (error) {
     log("ERROR", label + " unavailable: " + error.name + ": " + error.message + (ipText ? ", " + ipText : ""));
+    if (!proxyFailure && PROXY_ERROR_RE.test(error.message || "")) proxyFailure = error.message;
     return { kind: "unavailable", message: error.message, ipText };
   } finally {
     clearTimeout(timer);
@@ -811,6 +816,7 @@ async function verify(ctx) {
     lookup = await call(tag + " Verification " + attempt + "/3", "/api/receipt", { receiptId: receipt });
     verdict = judge(lookup, wallet, username);
     if (verdict === "match" || verdict === "mismatch") break;
+    if (proxyFailure) break;
   }
 
   if (verdict === "match") {
@@ -914,6 +920,8 @@ form.addEventListener("submit", async (e) => {
   stopButton.style.display = "block";
   uiBegin(todo.length);
   const PARALLEL = 5;
+  proxyFailure = "";
+  let proxyStopped = false;
   const MAX_IN_FLIGHT = PARALLEL * 3; // registrations running + verifications waiting
   const tally = {};
   let count = 0, finished = 0, failStreak = 0, halt = false, why = "";
@@ -927,8 +935,20 @@ form.addEventListener("submit", async (e) => {
   };
   onStopWake = wakeSpaceWaiters;
 
+  // First proxy error (407, tunnel failed) halts the batch: no new wallets, no more retries.
+  const stopOnProxyFailure = () => {
+    if (!proxyFailure || proxyStopped) return;
+    proxyStopped = true;
+    halt = true;
+    why = "Stopped: proxy error (" + proxyFailure + "). Fix the proxy login, then run again. " +
+      "Wallets that already have a saved receipt are re-checked first and not submitted twice.";
+    log("ERROR", "Batch halted by proxy error", proxyFailure);
+    wakeSpaceWaiters();
+  };
+
   // Called when a wallet is completely done (registered and verified).
   const finish = (idx, wallet, username, status) => {
+    stopOnProxyFailure();
     finished++;
     tally[status] = (tally[status] || 0) + 1;
     uiDone(idx, status);
@@ -988,12 +1008,13 @@ form.addEventListener("submit", async (e) => {
       uiStart(idx, wallet, username);
       let ctx;
       try {
-        ctx = await register(wallet, username, tag, () => halt);
+        ctx = await register(wallet, username, tag, () => halt || !!proxyFailure);
       } catch (error) {
         log("ERROR", tag + " " + error.name + ": " + error.message);
         setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
         ctx = { final: "UNCONFIRMED" };
       }
+      stopOnProxyFailure();
       if (ctx.unusedUsername || ctx.rateLimited) {
         usernameQueue.unshift(username);
         remainingNames++;
