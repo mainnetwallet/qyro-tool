@@ -80,10 +80,15 @@ def read_names(path):
     return names
 
 
+def unused_names():
+    """Unused usernames in pool order. Caller holds POOL_LOCK."""
+    used = set(read_names(USED_FILE))
+    return [name for name in read_names(POOL_FILE) if name not in used]
+
+
 def pool_state():
     """(next unused username or None, number still unused). Caller holds POOL_LOCK."""
-    used = set(read_names(USED_FILE))
-    unused = [name for name in read_names(POOL_FILE) if name not in used]
+    unused = unused_names()
     return (unused[0] if unused else None), len(unused)
 
 
@@ -743,7 +748,7 @@ function saveReceipt(wallet, receipt) {
 async function register(wallet, username, tag) {
   const saved = loadReceipt(wallet);
   const receipt = saved || uuid4();
-  const end = (status, reason) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return { final: status }; };
+  const end = (status, reason, extra = {}) => { setStatus(status, reason + "\n\nReceipt ID: " + receipt); return { final: status, ...extra }; };
   log("INFO", tag + " " + (saved ? "Reusing saved Receipt ID: " : "Receipt ID generated: ") + receipt);
   show("Receipt ID: " + receipt + "\nWorking...");
 
@@ -755,10 +760,10 @@ async function register(wallet, username, tag) {
       return end("VERIFIED", "Already registered with this wallet and username. Nothing was re-submitted.");
     }
     if (found === "mismatch" || found === "unknown-shape") {
-      return end("UNCONFIRMED", "The saved receipt has a record that does not match your input. Nothing was submitted.");
+      return end("UNCONFIRMED", "The saved receipt has a record that does not match your input. Nothing was submitted.", { unusedUsername: true });
     }
     if (found === "unavailable" && before.kind === "unavailable") {
-      return end("UNCONFIRMED", "Could not check the earlier receipt, so nothing was re-submitted. Try again later.");
+      return end("UNCONFIRMED", "Could not check the earlier receipt, so nothing was re-submitted. Try again later.", { unusedUsername: true });
     }
   }
 
@@ -827,10 +832,12 @@ async function verify(ctx) {
 
 const stopButton = document.getElementById("stop");
 let stopRequested = false;
+let onStopWake = null;
 stopButton.addEventListener("click", () => {
   stopRequested = true;
   stopButton.disabled = true;
-  log("WARN", "Stop requested. Finishing the current wallet first.");
+  if (onStopWake) onStopWake();
+  log("WARN", "Stop requested. Finishing active wallets first.");
 });
 
 function addBatchLine(text) {
@@ -883,14 +890,38 @@ form.addEventListener("submit", async (e) => {
     return;
   }
 
+  let usernameQueue = [];
+  let remainingNames = 0;
+  try {
+    const poolInfo = await (await fetch("/api/usernames?limit=" + (todo.length + 20))).json();
+    usernameQueue = Array.isArray(poolInfo.names) ? poolInfo.names : [];
+    remainingNames = Number(poolInfo.remaining || 0);
+    document.getElementById("left").textContent = remainingNames.toLocaleString();
+    document.getElementById("pool").textContent = usernameQueue.length
+      ? ""
+      : "No unused usernames left. Add more lines to 'X user name.txt' and restart.";
+  } catch (error) {
+    show("Could not load the username list. Is the server running?");
+    return;
+  }
+
   button.disabled = true;
   stopRequested = false;
   stopButton.disabled = false;
   stopButton.style.display = "block";
   uiBegin(todo.length);
+  const PARALLEL = 5;
   const tally = {};
   let count = 0, finished = 0, failStreak = 0, halt = false, why = "";
-  const pending = [];
+  let nextWallet = 0, verifyActive = 0, inFlightVerify = 0;
+  const pending = [], slotWaiters = [], spaceWaiters = [];
+
+  const wakeSpaceWaiters = () => {
+    while (spaceWaiters.length && (stopRequested || halt || inFlightVerify < PARALLEL * 2)) {
+      spaceWaiters.shift()();
+    }
+  };
+  onStopWake = wakeSpaceWaiters;
 
   // Called when a wallet is completely done (registered and verified).
   const finish = (idx, wallet, username, status) => {
@@ -902,18 +933,52 @@ form.addEventListener("submit", async (e) => {
     if (failStreak >= 3 && !halt) {
       halt = true;
       why = "Stopped: 3 wallets in a row were not verified. Check the logs before continuing.";
+      wakeSpaceWaiters();
     }
     button.textContent = "Registering " + count + "/" + todo.length + " (done " + finished + ")...";
   };
 
-  try {
-    for (const wallet of todo) {
-      if (stopRequested) { why = "Stopped by you."; break; }
-      if (halt) break;
-      const username = await refreshUsername();
-      if (!username) { why = "No unused usernames left."; break; }
-      count++;
-      const idx = count, tag = "[" + idx + "/" + todo.length + "]";
+  // Stage 2 pool: up to 5 receipt lookups run in parallel while registration continues.
+  const enqueueVerify = async (ctx, idx, wallet, username) => {
+    inFlightVerify++;
+    try {
+      while (verifyActive >= PARALLEL) {
+        await new Promise((resolve) => slotWaiters.push(resolve));
+      }
+      verifyActive++;
+      try {
+        const status = await verify(ctx).catch((error) => {
+          log("ERROR", ctx.tag + " " + error.name + ": " + error.message);
+          setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
+          return "UNCONFIRMED";
+        });
+        finish(idx, wallet, username, status);
+      } finally {
+        verifyActive--;
+        if (slotWaiters.length) slotWaiters.shift()();
+      }
+    } finally {
+      inFlightVerify--;
+      wakeSpaceWaiters();
+    }
+  };
+
+  // Stage 1 pool: up to 5 registrations run in parallel.
+  const registerWorker = async () => {
+    while (!stopRequested && !halt) {
+      while (!stopRequested && !halt && inFlightVerify >= PARALLEL * 2) {
+        await new Promise((resolve) => spaceWaiters.push(resolve));
+      }
+      if (stopRequested || halt || nextWallet >= todo.length) break;
+      if (!usernameQueue.length) {
+        if (!why) why = "No unused usernames left.";
+        break;
+      }
+      const wallet = todo[nextWallet++];
+      const username = usernameQueue.shift();
+      remainingNames = Math.max(0, remainingNames - 1);
+      document.getElementById("left").textContent = remainingNames.toLocaleString();
+      const idx = ++count, tag = "[" + idx + "/" + todo.length + "]";
       button.textContent = "Registering " + count + "/" + todo.length + " (done " + finished + ")...";
       log("INFO", tag + " Wallet", { wallet, username });
       uiStart(idx, wallet, username);
@@ -925,25 +990,38 @@ form.addEventListener("submit", async (e) => {
         setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
         ctx = { final: "UNCONFIRMED" };
       }
+      if (ctx.unusedUsername || ctx.rateLimited) {
+        usernameQueue.unshift(username);
+        remainingNames++;
+        document.getElementById("left").textContent = remainingNames.toLocaleString();
+      }
       if (ctx.final) {
         finish(idx, wallet, username, ctx.final);
         if (ctx.rateLimited) {
           halt = true;
           why = "Stopped: the site answered 'Too many registrations'. Wait a few minutes and run again. " +
             "That wallet and its username are free again.";
+          wakeSpaceWaiters();
         }
       } else {
-        // Verify in the background; the next wallet starts registering right away.
-        pending.push(verify(ctx).catch((error) => {
-          log("ERROR", tag + " " + error.name + ": " + error.message);
-          setStatus("UNCONFIRMED", "Unexpected error: " + error.message);
-          return "UNCONFIRMED";
-        }).then((status) => finish(idx, wallet, username, status)));
+        pending.push(enqueueVerify(ctx, idx, wallet, username));
       }
-      if (count < todo.length && !stopRequested && !halt) await sleep(200);
+      if (nextWallet < todo.length && !stopRequested && !halt) await sleep(200);
     }
-    await Promise.all(pending);
+  };
+
+  try {
+    if (!usernameQueue.length) {
+      why = "No unused usernames left.";
+    } else {
+      const workerCount = Math.min(PARALLEL, todo.length);
+      log("INFO", "Batch started", { total: todo.length, parallel: workerCount });
+      await Promise.all(Array.from({ length: workerCount }, registerWorker));
+      await Promise.all(pending);
+      if (stopRequested && !why) why = "Stopped by you.";
+    }
   } finally {
+    onStopWake = null;
     button.disabled = false;
     button.textContent = "Start";
     stopButton.style.display = "none";
@@ -1184,7 +1262,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, "".join(i + "\n" for i in items).encode("utf-8"),
                               "text/plain; charset=utf-8",
                               {"Content-Disposition": f'attachment; filename="{filename}"'})
-        if self.path == "/api/username":
+        path_only, _, query = self.path.partition("?")
+        if path_only == "/api/usernames":
+            limit = None
+            for part in query.split("&"):
+                if part.startswith("limit="):
+                    try:
+                        limit = max(0, int(part.split("=", 1)[1]))
+                    except ValueError:
+                        return self.reply(400, {"proxyError": "Invalid limit"})
+            with POOL_LOCK:
+                names = unused_names()
+            total = len(names)
+            if limit is not None:
+                names = names[:limit]
+            return self.reply(200, {"names": names, "remaining": total})
+        if path_only == "/api/username":
             with POOL_LOCK:
                 name, remaining = pool_state()
             return self.reply(200, {"next": name, "remaining": remaining})
