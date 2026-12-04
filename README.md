@@ -112,7 +112,7 @@ python qyro_server.py --local --proxy "http://j3i4tjjx10ki40p7:eff7a6wmO1F5pbh67
 ```
 
 To split a command over several lines, put a backtick `` ` `` at the end of each line, with no space after it:
-
+Create acount free https://app.rayobyte.com/home
 ```powershell
 python qyro_server.py --local `
   --proxy "http://j3i4tjjx10ki40p7:eff7a6wmO1F5pbh67dIEW7x8-country-US@us-east.gw.rayobyte.com:8000"
