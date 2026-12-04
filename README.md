@@ -70,6 +70,40 @@ python3 qyro_server.py --local \
 
 Some proxies re-sign HTTPS traffic (ScraperAPI proxy mode needs `curl -k`). For those, add `--insecure` after `--proxy`. This turns off certificate checking for proxy calls, so use it only with a proxy you trust.
 
+**Windows (PowerShell)**
+
+PowerShell does not use `\` for line breaks and has no `python3`. Use `python` (or `py`) and keep each command on one line. Install Git and Python once, then reopen PowerShell:
+
+```powershell
+winget install Git.Git Python.Python.3.12
+python --version
+```
+
+Then, from the tool folder, pick one (replace the `YOUR_...` placeholders with your own proxy details):
+
+```powershell
+cd ~/qyro-tool
+
+# Direct connection
+python qyro_server.py --local
+
+# Direct, with --insecure
+python qyro_server.py --local --insecure
+
+# ScraperAPI rotating proxy (needs --insecure)
+python qyro_server.py --local --insecure --proxy "http://scraperapi:YOUR_API_KEY@proxy-server.scraperapi.com:8001"
+
+# Rayobyte rotating residential proxy
+python qyro_server.py --local --proxy "http://YOUR_USER:YOUR_PASS-country-US@us-east.gw.rayobyte.com:8000"
+```
+
+To split a command over several lines, end each line with a backtick `` ` `` (no space after it):
+
+```powershell
+python qyro_server.py --local `
+  --proxy "http://YOUR_USER:YOUR_PASS-country-US@us-east.gw.rayobyte.com:8000"
+```
+
 **3. Use it**
 
 Open <http://127.0.0.1:8787>, paste wallets, press **Start**.
