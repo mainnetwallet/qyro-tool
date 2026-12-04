@@ -60,6 +60,14 @@ python3 qyro_server.py --local --insecure \
 Check it first: `curl -x "http://scraperapi:5bf1ca22ff2da8a18f9d25921ba7bd74@proxy-server.scraperapi.com:8001" -k https://httpbin.org/ip`
 should print a different IP each time.
 
+Through the Rayobyte rotating residential proxy (new IP on every request, no `--insecure` needed):
+
+```bash
+cd ~/qyro-tool
+python3 qyro_server.py --local \
+  --proxy "http://j3i4tjjx10ki40p7:eff7a6wmO1F5pbh67dIEW7x8-country-US@us-east.gw.rayobyte.com:8000"
+```
+
 Some proxies re-sign HTTPS traffic (ScraperAPI proxy mode needs `curl -k`). For those, add `--insecure` after `--proxy`. This turns off certificate checking for proxy calls, so use it only with a proxy you trust.
 
 **3. Use it**
